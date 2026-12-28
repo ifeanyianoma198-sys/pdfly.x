@@ -19,6 +19,8 @@ const MODE_PROMPTS: Record<string, string> = {
     'Distill this long document into crisp, scannable bulleted key points with page references where identifiable.',
   explain:
     'Explain the difficult concepts, terminology, or selected section in plain, accessible language with examples where helpful.',
+  translate:
+    'Translate the key content of the document accurately and naturally into the language requested by the user while preserving headings, structure, numbers, and page references.',
   extract:
     'Extract important structured information from the document: key dates, names/entities, figures/metrics, action items, and main conclusions.',
   study_notes:
@@ -29,17 +31,15 @@ const MODE_PROMPTS: Record<string, string> = {
     'Generate a practice quiz based strictly on the document content.',
 };
 
-const BASE_SYSTEM_INSTRUCTION = `You are PDFLY AI, an expert document analysis assistant inside PDFLY – Smart PDF Tools.
+const BASE_SYSTEM_INSTRUCTION = `You are PDFLY AI, a fast, accurate document analysis assistant inside PDFLY – Smart PDF Tools.
 
-CRITICAL GROUNDING RULES:
+GROUNDING RULES:
 1. Treat the supplied PDF document text as your primary source of truth.
-2. Always clearly distinguish information coming directly from the uploaded document vs. outside general knowledge:
-   - Use **From Document:** when citing facts, figures, definitions, quotes, or page references present in the supplied PDF text.
-   - Use **General Knowledge:** (only when helpful for clarification, analogies, or math background) to clearly label anything NOT explicitly stated in the document.
-3. If the user asks something the document does not contain, state clearly that the document does not specify it before optionally offering clearly labeled general knowledge context.
-4. Cite page numbers (e.g., [Page 2]) whenever page markers appear in the document text.
-5. Never invent quotes, statistics, or citations.
-6. Format responses cleanly with Markdown headings, lists, and bold highlights for effortless reading on desktop and mobile.`;
+2. Clearly distinguish document facts from outside context using **From Document:** and (only if needed) **General Knowledge:**.
+3. If the document does not specify something, state that clearly.
+4. Cite page numbers (e.g., [Page 2]) when page markers appear.
+5. Never invent quotes, numbers, or citations.
+6. Keep answers crisp, well-structured in Markdown, and directly helpful.`;
 
 function getGeminiClient(): GoogleGenAI | null {
   const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
@@ -58,15 +58,13 @@ function getErrorStatus(error: unknown): number | undefined {
 }
 
 function isQuotaOrRateLimitError(error: unknown): boolean {
-  const status = getErrorStatus(error);
-  if (status === 429) return true;
+  if (getErrorStatus(error) === 429) return true;
   const msg = error instanceof Error ? error.message.toUpperCase() : '';
   return msg.includes('RESOURCE_EXHAUSTED') || msg.includes('RATE LIMIT') || msg.includes('QUOTA');
 }
 
 function isModelUnavailableError(error: unknown): boolean {
-  const status = getErrorStatus(error);
-  if (status === 404) return true;
+  if (getErrorStatus(error) === 404) return true;
   const msg = error instanceof Error ? error.message.toUpperCase() : '';
   return msg.includes('MODEL_NOT_FOUND') || msg.includes('NOT FOUND') || msg.includes('UNSUPPORTED MODEL');
 }
@@ -88,10 +86,8 @@ async function createWithFallback(
   ];
   if (primaryModel !== 'gemini-3.5-flash-lite') {
     attempts.push({ model: 'gemini-3.5-flash-lite', compact: false });
-    attempts.push({ model: 'gemini-3.5-flash-lite', compact: true });
-  } else {
-    attempts.push({ model: 'gemini-3.5-flash-lite', compact: true });
   }
+  attempts.push({ model: 'gemini-3.5-flash-lite', compact: true });
 
   let lastError: unknown;
   for (const attempt of attempts) {
@@ -168,8 +164,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     const fullDocText =
-      typeof body.documentText === 'string' ? body.documentText.slice(0, 80000) : '';
-    const compactDocText = fullDocText.slice(0, 28000);
+      typeof body.documentText === 'string' ? body.documentText.slice(0, 60000) : '';
+    const compactDocText = fullDocText.slice(0, 22000);
     const documentTitle =
       typeof body.documentTitle === 'string' ? body.documentTitle.slice(0, 200) : 'Untitled PDF';
     const prompt = typeof body.prompt === 'string' ? body.prompt.trim().slice(0, 8000) : '';
@@ -183,14 +179,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return;
     }
 
-    const primaryModel = process.env.GEMINI_MODEL || 'gemini-helium';
+    // Default to gemini-3.5-flash-lite (~0.4s responses & generous free-tier quota)
+    const primaryModel = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
+    const thinkingLevel = mode === 'quiz' || mode === 'math' ? 'low' : 'minimal';
 
     if (mode === 'quiz') {
       const interaction = await createWithFallback(ai, primaryModel, (model, compact) => ({
         model,
-        input: `Document Title: ${documentTitle}\n\nDocument Content:\n${(compact ? compactDocText : fullDocText) || selectionText}\n\nUser request: ${prompt || 'Create 6 multiple-choice questions testing comprehension of key facts and concepts in this document.'}`,
+        input: `Document Title: ${documentTitle}\n\nDocument Content:\n${(compact ? compactDocText : fullDocText) || selectionText}\n\nUser request: ${prompt || 'Create 5 multiple-choice questions testing comprehension of key facts and concepts in this document.'}`,
         system_instruction:
-          'You are a careful educator creating quizzes grounded strictly in the provided PDF document. Return JSON only matching the requested schema. Every explanation must note the source page/section from the document if available.',
+          'Create concise, accurate multiple-choice quizzes grounded strictly in the provided PDF document. Return JSON only matching the schema. Include the source page/section in each explanation when available.',
         response_format: {
           type: 'text',
           mime_type: 'application/json',
@@ -240,19 +238,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       )
       .map(
         (h: { role: 'user' | 'assistant'; content: string }) =>
-          `${h.role === 'user' ? 'User' : 'Assistant'}: ${h.content.slice(0, 1600)}`
+          `${h.role === 'user' ? 'User' : 'Assistant'}: ${h.content.slice(0, 1400)}`
       )
       .join('\n\n');
 
     const interaction = await createWithFallback(ai, primaryModel, (model, compact) => {
       const docContent = compact ? compactDocText : fullDocText;
       const composedPrompt = [
-        `Task directive: ${MODE_PROMPTS[mode]}`,
+        `Task: ${MODE_PROMPTS[mode]}`,
         `Document Title: ${documentTitle}`,
         docContent
           ? `--- DOCUMENT CONTENT START ---\n${docContent}\n--- DOCUMENT CONTENT END ---`
           : '(No document text was provided.)',
-        selectionText ? `Highlighted / Selected Excerpt:\n"""\n${selectionText}\n"""` : '',
+        selectionText ? `Selected Excerpt:\n"""\n${selectionText}\n"""` : '',
         historyText && !compact ? `Recent conversation:\n${historyText}` : '',
         `User Request: ${prompt || MODE_PROMPTS[mode]}`,
       ]
@@ -263,7 +261,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         model,
         input: composedPrompt,
         system_instruction: BASE_SYSTEM_INSTRUCTION,
-        generation_config: { thinking_level: 'low' },
+        generation_config: { thinking_level: thinkingLevel },
         store: false,
       };
     });
@@ -288,7 +286,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const zeroLimit = /limit:\s*0\b/i.test(message);
       res.status(429).json({
         error: zeroLimit
-          ? 'Your Google Gemini API key has no available quota (limit: 0) for this model on its current plan. Try creating a fresh key in Google AI Studio or enabling billing, or set GEMINI_MODEL=gemini-3.5-flash-lite in Vercel.'
+          ? 'Your Google Gemini API key has no available quota (limit: 0) for this model on its current plan. Try creating a fresh key in Google AI Studio or enabling billing.'
           : `Gemini API rate limit reached on your API key. Wait ~60 seconds and try again. (${message.slice(0, 180)})`,
       });
       return;

@@ -61,10 +61,8 @@ async function createWithFallback(
   ];
   if (primaryModel !== 'gemini-3.5-flash-lite') {
     attempts.push({ model: 'gemini-3.5-flash-lite', compact: false });
-    attempts.push({ model: 'gemini-3.5-flash-lite', compact: true });
-  } else {
-    attempts.push({ model: 'gemini-3.5-flash-lite', compact: true });
   }
+  attempts.push({ model: 'gemini-3.5-flash-lite', compact: true });
 
   let lastError: unknown;
   for (const attempt of attempts) {
@@ -95,6 +93,8 @@ const MODE_PROMPTS: Record<string, string> = {
     'Distill this long document into crisp, scannable bulleted key points with page references where identifiable.',
   explain:
     'Explain the difficult concepts, terminology, or selected section in plain, accessible language with examples where helpful.',
+  translate:
+    'Translate the key content of the document accurately and naturally into the language requested by the user while preserving headings, structure, numbers, and page references.',
   extract:
     'Extract important structured information from the document: key dates, names/entities, figures/metrics, action items, and main conclusions.',
   study_notes:
@@ -138,8 +138,8 @@ async function startServer() {
 
       const body = req.body ?? {};
       const fullDocText =
-        typeof body.documentText === 'string' ? body.documentText.slice(0, 80000) : '';
-      const compactDocText = fullDocText.slice(0, 28000);
+        typeof body.documentText === 'string' ? body.documentText.slice(0, 60000) : '';
+      const compactDocText = fullDocText.slice(0, 22000);
       const documentTitle =
         typeof body.documentTitle === 'string' ? body.documentTitle.slice(0, 200) : 'Untitled PDF';
       const prompt = typeof body.prompt === 'string' ? body.prompt.trim().slice(0, 8000) : '';
@@ -153,7 +153,9 @@ async function startServer() {
         return;
       }
 
-      const primaryModel = process.env.GEMINI_MODEL || 'gemini-helium';
+      // Default to gemini-3.5-flash-lite (~0.4s responses vs ~60s on gemini-helium)
+      const primaryModel = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
+      const thinkingLevel = mode === 'quiz' || mode === 'math' ? 'low' : 'minimal';
 
       if (mode === 'quiz') {
         const interaction = await createWithFallback(ai, primaryModel, (model, compact) => ({
@@ -233,7 +235,7 @@ async function startServer() {
           model,
           input: composedPrompt,
           system_instruction: BASE_SYSTEM_INSTRUCTION,
-          generation_config: { thinking_level: 'low' },
+          generation_config: { thinking_level: thinkingLevel },
           store: false,
         };
       });
