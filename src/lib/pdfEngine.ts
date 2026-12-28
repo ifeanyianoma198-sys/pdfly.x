@@ -277,10 +277,10 @@ export async function generateWelcomePdfBytes(): Promise<Uint8Array> {
   const fontBold = await doc.embedFont(StandardFonts.HelveticaBold);
   const fontMono = await doc.embedFont(StandardFonts.Courier);
 
-  const navy = rgb(0.07, 0.09, 0.15);
-  const cobalt = rgb(0.11, 0.31, 0.85);
-  const muted = rgb(0.36, 0.4, 0.48);
-  const lineCol = rgb(0.87, 0.89, 0.92);
+  const navy = rgb(0.08, 0.1, 0.14);
+  const cobalt = rgb(0.86, 0.15, 0.15);
+  const muted = rgb(0.4, 0.43, 0.48);
+  const lineCol = rgb(0.9, 0.91, 0.93);
 
   // Page 1: Executive Overview
   const p1 = doc.addPage([612, 792]);

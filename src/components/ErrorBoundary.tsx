@@ -31,7 +31,7 @@ export class ErrorBoundary extends Component<Props, State> {
         // plain error message
       }
       return (
-        <div className="min-h-screen flex items-center justify-center p-6 bg-[#F8F9FB] dark:bg-[#0B0E14] text-[#111827] dark:text-[#F1F5F9]">
+        <div className="min-h-screen flex items-center justify-center p-6 bg-[#F8F9FB] dark:bg-[#0F1115] text-[#111827] dark:text-[#F1F5F9]">
           <div className="max-w-md w-full bg-white dark:bg-[#121620] border border-[#E4E7EC] dark:border-[#252C3B] rounded-xl p-6 text-center space-y-4">
             <div className="w-11 h-11 rounded-lg bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400 flex items-center justify-center mx-auto">
               <AlertTriangle className="w-5 h-5" />
@@ -42,7 +42,7 @@ export class ErrorBoundary extends Component<Props, State> {
             </div>
             <button
               onClick={() => window.location.reload()}
-              className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium bg-[#1D4ED8] hover:bg-[#1E40AF] text-white rounded-lg transition-colors"
+              className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-lg transition-colors"
             >
               <RotateCcw className="w-4 h-4" />
               Reload PDFLY

@@ -3,7 +3,6 @@ import ReactMarkdown from 'react-markdown';
 import {
   BookOpen,
   CheckCircle2,
-  FileText,
   HelpCircle,
   ListChecks,
   Loader2,
@@ -19,6 +18,7 @@ import {
 import type { ChatMessage, PdfDocumentRecord } from '../types/pdf';
 import { getChatHistory, getDocumentBlob, saveChatHistory } from '../lib/indexedDb';
 import { extractCombinedTextForAI } from '../lib/pdfEngine';
+import { PdfFileIcon } from './PdfLogo';
 
 interface QuizQuestion {
   question: string;
@@ -146,6 +146,13 @@ export function AiAssistantView({
       onNotify('error', 'Select or upload a PDF document first.');
       return;
     }
+    if (!docText && !selectedDocId && !docTitle) {
+      onNotify('info', 'Select or upload a PDF first for document-grounded answers.');
+      return;
+    }
+    if (!docText && docTitle) {
+      onNotify('info', 'No selectable text was found in this PDF — try running OCR in Scan first for richer answers.');
+    }
 
     const userMsg: ChatMessage = {
       id: `m_${Date.now()}`,
@@ -256,7 +263,7 @@ export function AiAssistantView({
       {/* Active Document Selector */}
       <div className="flex flex-col sm:flex-row sm:items-center gap-3 p-3 bg-white dark:bg-[#121620] border border-[#E4E7EC] dark:border-[#252C3B] rounded-xl shrink-0">
         <div className="flex items-center gap-2 flex-1 min-w-0">
-          <FileText className="w-4 h-4 text-[#1D4ED8] shrink-0" />
+          <PdfFileIcon className="w-6 h-6 shrink-0" />
           {activeDocs.length > 0 ? (
             <select
               value={selectedDocId}
@@ -289,11 +296,11 @@ export function AiAssistantView({
           return (
             <button
               key={act.id}
-              disabled={busy || extracting || !docText}
+              disabled={busy || extracting}
               onClick={() => sendRequest(act.id, act.prompt)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium bg-white dark:bg-[#121620] border border-[#E4E7EC] dark:border-[#252C3B] hover:border-[#1D4ED8]/60 rounded-lg whitespace-nowrap shrink-0 transition-colors disabled:opacity-45"
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium bg-white dark:bg-[#121620] border border-[#E4E7EC] dark:border-[#252C3B] hover:border-[#DC2626]/60 rounded-lg whitespace-nowrap shrink-0 transition-colors disabled:opacity-45"
             >
-              <Icon className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-[#3B82F6]" />
+              <Icon className="w-3.5 h-3.5 text-[#DC2626] dark:text-[#EF4444]" />
               {act.label}
             </button>
           );
@@ -307,7 +314,7 @@ export function AiAssistantView({
       >
         {messages.length === 0 && !quiz && (
           <div className="h-full flex flex-col items-center justify-center text-center py-10 space-y-2">
-            <Sparkles className="w-7 h-7 text-[#1D4ED8] dark:text-[#3B82F6]" />
+            <Sparkles className="w-7 h-7 text-[#DC2626] dark:text-[#EF4444]" />
             <h2 className="text-sm font-semibold">Ask anything about {docTitle || 'your PDF'}</h2>
             <p className="text-xs text-[#5B6472] dark:text-[#94A3B8] max-w-md">
               Choose a quick action above or ask a specific question below. Responses cite page numbers and clearly separate document facts from general knowledge.
@@ -323,8 +330,8 @@ export function AiAssistantView({
             <div
               className={`max-w-[88%] rounded-xl px-4 py-3 text-sm leading-relaxed ${
                 msg.role === 'user'
-                  ? 'bg-[#1D4ED8] text-white'
-                  : 'bg-[#F8F9FB] dark:bg-[#0B0E14] border border-[#E4E7EC] dark:border-[#252C3B] text-[#111827] dark:text-[#F1F5F9]'
+                  ? 'bg-[#DC2626] text-white'
+                  : 'bg-[#F8F9FB] dark:bg-[#0F1115] border border-[#E4E7EC] dark:border-[#252C3B] text-[#111827] dark:text-[#F1F5F9]'
               }`}
             >
               {msg.role === 'assistant' ? (
@@ -340,11 +347,11 @@ export function AiAssistantView({
 
         {/* Interactive Generated Quiz */}
         {quiz && (
-          <div className="bg-[#F8F9FB] dark:bg-[#0B0E14] border border-[#E4E7EC] dark:border-[#252C3B] rounded-xl p-4 sm:p-5 space-y-4">
+          <div className="bg-[#F8F9FB] dark:bg-[#0F1115] border border-[#E4E7EC] dark:border-[#252C3B] rounded-xl p-4 sm:p-5 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-sm font-semibold">{quiz.title}</h3>
               {Object.keys(quizAnswers).length === quiz.questions.length && (
-                <span className="text-xs font-mono font-semibold text-[#1D4ED8] tabular-nums">
+                <span className="text-xs font-mono font-semibold text-[#DC2626] tabular-nums">
                   Score: {quizScore} / {quiz.questions.length}
                 </span>
               )}
@@ -367,7 +374,7 @@ export function AiAssistantView({
                       {q.options.map((opt, oIdx) => {
                         const isRight = oIdx === q.correctIndex;
                         const isPicked = picked === oIdx;
-                        let style = 'border-[#E4E7EC] dark:border-[#252C3B] hover:border-[#1D4ED8]/50';
+                        let style = 'border-[#E4E7EC] dark:border-[#252C3B] hover:border-[#DC2626]/50';
                         if (answered && isRight) style = 'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-200';
                         else if (answered && isPicked && !isRight) style = 'border-red-500 bg-red-50 dark:bg-red-950/40 text-red-800 dark:text-red-200';
                         return (
@@ -397,7 +404,7 @@ export function AiAssistantView({
 
         {busy && (
           <div className="flex items-center gap-2 text-xs text-[#5B6472]">
-            <Loader2 className="w-4 h-4 animate-spin text-[#1D4ED8]" />
+            <Loader2 className="w-4 h-4 animate-spin text-[#DC2626]" />
             Analyzing document...
           </div>
         )}
@@ -417,12 +424,12 @@ export function AiAssistantView({
           value={input}
           onChange={(e) => setInput(e.target.value)}
           placeholder="Ask a question about this PDF..."
-          className="flex-1 px-4 py-3 min-h-[46px] text-sm bg-white dark:bg-[#121620] border border-[#E4E7EC] dark:border-[#252C3B] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/25 focus:border-[#1D4ED8]"
+          className="flex-1 px-4 py-3 min-h-[46px] text-sm bg-white dark:bg-[#121620] border border-[#E4E7EC] dark:border-[#252C3B] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#DC2626]/25 focus:border-[#DC2626]"
         />
         <button
           type="submit"
           disabled={busy || !input.trim() || extracting}
-          className="inline-flex items-center justify-center w-12 h-[46px] bg-[#1D4ED8] hover:bg-[#1E40AF] text-white rounded-xl transition-colors disabled:opacity-45 shrink-0"
+          className="inline-flex items-center justify-center w-12 h-[46px] bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-xl transition-colors disabled:opacity-45 shrink-0"
           aria-label="Send message"
         >
           <Send className="w-4 h-4" />

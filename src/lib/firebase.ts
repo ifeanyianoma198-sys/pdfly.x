@@ -148,7 +148,7 @@ export async function pushFolderToCloud(user: User, folder: PdfFolder): Promise<
       ownerId: user.uid,
       name: folder.name.trim().slice(0, 120) || 'Untitled Folder',
       parentId: folder.parentId ? sanitizeFirestoreId(folder.parentId) : null,
-      color: (folder.color || '#1D4ED8').slice(0, 32),
+      color: (folder.color || '#DC2626').slice(0, 32),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -231,7 +231,7 @@ export async function pullCloudWorkspace(user: User): Promise<{
         id: d.id,
         name: String(data.name || 'Folder'),
         parentId: data.parentId ? String(data.parentId) : null,
-        color: String(data.color || '#1D4ED8'),
+        color: String(data.color || '#DC2626'),
         createdAt: data.createdAt?.toMillis?.() ?? Date.now(),
         updatedAt: data.updatedAt?.toMillis?.() ?? Date.now(),
       });

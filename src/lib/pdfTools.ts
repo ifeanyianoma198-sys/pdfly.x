@@ -2,7 +2,7 @@ import { PDFDocument, StandardFonts, degrees, rgb } from '@cantoo/pdf-lib';
 import type { PdfAnnotationItem } from '../types/pdf';
 import { destroyPdfDoc, loadPdfJsDoc } from './pdfEngine';
 
-function hexToRgb(hex = '#1D4ED8') {
+function hexToRgb(hex = '#DC2626') {
   const clean = hex.replace('#', '');
   const full = clean.length === 3 ? clean.split('').map((c) => c + c).join('') : clean;
   const num = parseInt(full, 16);
@@ -98,7 +98,7 @@ export async function applyAnnotationsToPdf(
     const rw = (ann.width || 0.2) * pw;
     const rh = (ann.height || 0.05) * ph;
     const py = ph - pyTop;
-    const color = hexToRgb(ann.color || '#1D4ED8');
+    const color = hexToRgb(ann.color || '#DC2626');
 
     if (ann.type === 'text' && ann.text) {
       const fontSize = Math.max(8, Math.min(72, ann.fontSize || 14));
@@ -127,7 +127,7 @@ export async function applyAnnotationsToPdf(
         start: { x: px, y: py - rh },
         end: { x: px + rw, y: py - rh },
         thickness: Math.max(1.5, ann.strokeWidth || 2),
-        color: hexToRgb(ann.color || '#1D4ED8'),
+        color: hexToRgb(ann.color || '#DC2626'),
       });
     } else if (ann.type === 'rect') {
       page.drawRectangle({
@@ -277,7 +277,7 @@ export async function addWatermarkToPdf(
 ): Promise<Uint8Array> {
   const doc = await PDFDocument.load(bytes);
   const font = await doc.embedFont(StandardFonts.HelveticaBold);
-  const color = hexToRgb(options.colorHex || '#1D4ED8');
+  const color = hexToRgb(options.colorHex || '#DC2626');
   const text = options.text.trim() || 'CONFIDENTIAL';
   const size = Math.max(14, Math.min(120, options.fontSize || 48));
 

@@ -22,6 +22,7 @@ import type { PdfDocumentRecord, PdfFolder } from '../types/pdf';
 import { formatBytes, formatRelativeDate, getDocumentBlob } from '../lib/indexedDb';
 import { downloadBytes, shareOrDownloadFile } from '../lib/pdfEngine';
 import { createZipBlob } from '../lib/pdfConverters';
+import { PdfFileIcon } from './PdfLogo';
 
 interface FilesViewProps {
   documents: PdfDocumentRecord[];
@@ -155,7 +156,7 @@ export function FilesView({
           </button>
           <button
             onClick={onImportClick}
-            className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-sm font-medium bg-[#1D4ED8] hover:bg-[#1E40AF] text-white rounded-lg whitespace-nowrap"
+            className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-sm font-medium bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-lg whitespace-nowrap"
           >
             <Upload className="w-4 h-4" />
             Import
@@ -169,7 +170,7 @@ export function FilesView({
           onSubmit={handleCreateFolderSubmit}
           className="flex items-center gap-2 p-3 bg-white dark:bg-[#121620] border border-[#E4E7EC] dark:border-[#252C3B] rounded-xl"
         >
-          <Folder className="w-4 h-4 text-[#1D4ED8] shrink-0" />
+          <Folder className="w-4 h-4 text-[#DC2626] shrink-0" />
           <input
             autoFocus
             type="text"
@@ -181,7 +182,7 @@ export function FilesView({
           />
           <button
             type="submit"
-            className="px-3.5 py-1.5 text-xs font-medium bg-[#1D4ED8] text-white rounded-lg"
+            className="px-3.5 py-1.5 text-xs font-medium bg-[#DC2626] text-white rounded-lg"
           >
             Create
           </button>
@@ -212,7 +213,7 @@ export function FilesView({
               }}
               className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg whitespace-nowrap shrink-0 border transition-colors ${
                 scope === item.id
-                  ? 'bg-[#1D4ED8] text-white border-[#1D4ED8]'
+                  ? 'bg-[#DC2626] text-white border-[#DC2626]'
                   : 'bg-white dark:bg-[#121620] text-[#5B6472] dark:text-[#94A3B8] border-[#E4E7EC] dark:border-[#252C3B] hover:text-[#111827] dark:hover:text-[#F1F5F9]'
               }`}
             >
@@ -231,7 +232,7 @@ export function FilesView({
               }}
               className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg whitespace-nowrap border transition-colors ${
                 scope === folder.id
-                  ? 'bg-[#1D4ED8] text-white border-[#1D4ED8]'
+                  ? 'bg-[#DC2626] text-white border-[#DC2626]'
                   : 'bg-white dark:bg-[#121620] text-[#5B6472] dark:text-[#94A3B8] border-[#E4E7EC] dark:border-[#252C3B] hover:text-[#111827] dark:hover:text-[#F1F5F9]'
               }`}
             >
@@ -269,7 +270,7 @@ export function FilesView({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Filter files..."
-            className="w-full pl-9 pr-3 py-2 text-sm bg-white dark:bg-[#121620] border border-[#E4E7EC] dark:border-[#252C3B] rounded-lg focus:outline-none focus:border-[#1D4ED8]"
+            className="w-full pl-9 pr-3 py-2 text-sm bg-white dark:bg-[#121620] border border-[#E4E7EC] dark:border-[#252C3B] rounded-lg focus:outline-none focus:border-[#DC2626]"
           />
         </div>
         <div className="flex items-center gap-2 shrink-0">
@@ -294,8 +295,8 @@ export function FilesView({
 
       {/* Multi-Selection Action Bar */}
       {selectedIds.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-3 p-3 bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900 rounded-xl text-xs">
-          <span className="font-medium text-[#1E3A8A] dark:text-blue-200 tabular-nums">
+        <div className="flex flex-wrap items-center justify-between gap-3 p-3 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 rounded-xl text-xs">
+          <span className="font-medium text-[#991B1B] dark:text-red-200 tabular-nums">
             {selectedIds.length} selected
           </span>
           <div className="flex flex-wrap items-center gap-2">
@@ -375,7 +376,7 @@ export function FilesView({
       <div className="bg-white dark:bg-[#121620] border border-[#E4E7EC] dark:border-[#252C3B] rounded-xl overflow-hidden">
         {filtered.length === 0 ? (
           <div className="p-12 text-center space-y-2">
-            <FileText className="w-8 h-8 text-[#94A3B8] mx-auto" />
+            <PdfFileIcon className="w-10 h-10 mx-auto opacity-85" />
             <p className="text-sm font-medium">
               {scope === 'trash' ? 'Recently Deleted is empty' : 'No documents here'}
             </p>
@@ -393,7 +394,7 @@ export function FilesView({
                   <th className="w-10 px-4 py-3">
                     <button onClick={handleSelectAll} aria-label="Select all">
                       {selectedIds.length === filtered.length && filtered.length > 0 ? (
-                        <CheckSquare className="w-4 h-4 text-[#1D4ED8]" />
+                        <CheckSquare className="w-4 h-4 text-[#DC2626]" />
                       ) : (
                         <Square className="w-4 h-4" />
                       )}
@@ -415,13 +416,13 @@ export function FilesView({
                     <tr
                       key={doc.id}
                       className={`hover:bg-[#F8F9FB] dark:hover:bg-[#191F2C]/60 transition-colors ${
-                        isSel ? 'bg-blue-50/40 dark:bg-blue-950/20' : ''
+                        isSel ? 'bg-red-50/40 dark:bg-red-950/20' : ''
                       }`}
                     >
                       <td className="px-4 py-3">
                         <button onClick={() => toggleSelect(doc.id)} aria-label={`Select ${doc.title}`}>
                           {isSel ? (
-                            <CheckSquare className="w-4 h-4 text-[#1D4ED8]" />
+                            <CheckSquare className="w-4 h-4 text-[#DC2626]" />
                           ) : (
                             <Square className="w-4 h-4 text-[#94A3B8]" />
                           )}
@@ -441,23 +442,26 @@ export function FilesView({
                               autoFocus
                               value={renameText}
                               onChange={(e) => setRenameText(e.target.value)}
-                              className="px-2 py-1 text-xs bg-[#F8F9FB] dark:bg-[#0B0E14] border border-[#1D4ED8] rounded w-full"
+                              className="px-2 py-1 text-xs bg-[#F8F9FB] dark:bg-[#0F1115] border border-[#DC2626] rounded w-full"
                             />
-                            <button type="submit" className="text-xs text-[#1D4ED8] font-medium px-2">
+                            <button type="submit" className="text-xs text-[#DC2626] font-medium px-2">
                               Save
                             </button>
                           </form>
                         ) : (
                           <button
                             onClick={() => (doc.trashed ? undefined : onOpenDocument(doc))}
-                            className="text-left group block w-full min-w-0"
+                            className="text-left group flex items-center gap-2.5 w-full min-w-0"
                           >
-                            <div className="text-sm font-medium truncate group-hover:text-[#1D4ED8] dark:group-hover:text-[#3B82F6]">
-                              {doc.title}
-                            </div>
-                            <div className="text-[11px] text-[#5B6472] dark:text-[#94A3B8] truncate">
-                              {doc.fileName}
-                              {doc.hasBlob === false && ' · Metadata only'}
+                            <PdfFileIcon className="w-7 h-7 shrink-0" />
+                            <div className="min-w-0 flex-1">
+                              <div className="text-sm font-medium truncate group-hover:text-[#DC2626] dark:group-hover:text-[#EF4444]">
+                                {doc.title}
+                              </div>
+                              <div className="text-[11px] text-[#5B6472] dark:text-[#94A3B8] truncate">
+                                {doc.fileName}
+                                {doc.hasBlob === false && ' · Metadata only'}
+                              </div>
                             </div>
                           </button>
                         )}
@@ -538,7 +542,7 @@ export function FilesView({
                             <>
                               <button
                                 onClick={() => onRestoreDocuments([doc.id])}
-                                className="px-2 py-1 text-xs font-medium text-[#1D4ED8] hover:bg-blue-50 dark:hover:bg-blue-950/30 rounded"
+                                className="px-2 py-1 text-xs font-medium text-[#DC2626] hover:bg-red-50 dark:hover:bg-red-950/30 rounded"
                               >
                                 Restore
                               </button>

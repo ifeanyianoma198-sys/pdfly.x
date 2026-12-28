@@ -147,13 +147,13 @@ export function SignatureModal({ open, onClose, onConfirm }: SignatureModalProps
         {tab !== 'upload' && (
           <div className="flex items-center gap-3 text-xs text-[#5B6472] dark:text-[#94A3B8]">
             <span>Ink color</span>
-            {['#0F172A', '#1D4ED8', '#065F46', '#991B1B'].map((col) => (
+            {['#0F172A', '#DC2626', '#065F46', '#991B1B'].map((col) => (
               <button
                 key={col}
                 type="button"
                 onClick={() => setInkColor(col)}
                 className={`w-6 h-6 rounded-full border-2 transition-transform ${
-                  inkColor === col ? 'border-[#1D4ED8] scale-110' : 'border-transparent'
+                  inkColor === col ? 'border-[#DC2626] scale-110' : 'border-transparent'
                 }`}
                 style={{ backgroundColor: col }}
                 aria-label={`Ink color ${col}`}
@@ -194,7 +194,7 @@ export function SignatureModal({ open, onClose, onConfirm }: SignatureModalProps
                 type="button"
                 disabled={!hasStroke}
                 onClick={handleApplyDraw}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium bg-[#1D4ED8] hover:bg-[#1E40AF] text-white rounded-lg disabled:opacity-40"
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-lg disabled:opacity-40"
               >
                 <Check className="w-3.5 h-3.5" />
                 Place Signature
@@ -210,7 +210,7 @@ export function SignatureModal({ open, onClose, onConfirm }: SignatureModalProps
               value={typedName}
               onChange={(e) => setTypedName(e.target.value)}
               placeholder="Type your full name"
-              className="w-full px-3 py-2.5 text-sm bg-[#F8F9FB] dark:bg-[#0B0E14] border border-[#E4E7EC] dark:border-[#252C3B] rounded-lg"
+              className="w-full px-3 py-2.5 text-sm bg-[#F8F9FB] dark:bg-[#0F1115] border border-[#E4E7EC] dark:border-[#252C3B] rounded-lg"
             />
             <div className="h-28 bg-white border border-dashed border-[#CBD5E1] rounded-lg flex items-center justify-center px-4 overflow-hidden">
               <span
@@ -225,7 +225,7 @@ export function SignatureModal({ open, onClose, onConfirm }: SignatureModalProps
                 type="button"
                 disabled={!typedName.trim()}
                 onClick={handleApplyType}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium bg-[#1D4ED8] hover:bg-[#1E40AF] text-white rounded-lg disabled:opacity-40"
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-lg disabled:opacity-40"
               >
                 <Check className="w-3.5 h-3.5" />
                 Place Signature

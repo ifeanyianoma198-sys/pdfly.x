@@ -281,7 +281,7 @@ function PdfPageCanvas({
     <div
       ref={wrapperRef}
       id={`pdf-page-${pageNumber}`}
-      className="relative bg-white shadow-sm border border-[#E4E7EC] dark:border-[#252C3B] mx-auto select-text"
+      className="relative bg-white pdf-sheet-shadow rounded-[2px] mx-auto select-text"
       style={{ width: `${Math.floor(size.width)}px`, minHeight: `${Math.floor(size.height)}px` }}
     >
       <canvas
@@ -290,7 +290,7 @@ function PdfPageCanvas({
       />
       {rendering && (
         <div className="absolute inset-0 flex items-center justify-center bg-white/70 dark:bg-slate-900/60">
-          <Loader2 className="w-5 h-5 animate-spin text-[#1D4ED8]" />
+          <Loader2 className="w-5 h-5 animate-spin text-[#DC2626]" />
         </div>
       )}
 
@@ -323,7 +323,7 @@ function PdfPageCanvas({
                 <path
                   d={d}
                   fill="none"
-                  stroke={ann.color || '#1D4ED8'}
+                  stroke={ann.color || '#DC2626'}
                   strokeWidth={0.45}
                   strokeLinecap="round"
                   strokeLinejoin="round"
@@ -342,7 +342,7 @@ function PdfPageCanvas({
                   color: ann.color || '#111827',
                   fontSize: `${(ann.fontSize || 14) * scale}px`,
                 }}
-                className="group absolute pointer-events-auto whitespace-pre-wrap leading-tight font-sans px-0.5 rounded hover:ring-1 hover:ring-blue-400"
+                className="group absolute pointer-events-auto whitespace-pre-wrap leading-tight font-sans px-0.5 rounded hover:ring-1 hover:ring-red-400"
               >
                 {ann.text}
                 <button
@@ -369,7 +369,7 @@ function PdfPageCanvas({
                   width: `${(ann.width || 0.25) * 100}%`,
                   height: `${(ann.height || 0.1) * 100}%`,
                 }}
-                className="group absolute pointer-events-auto hover:ring-1 hover:ring-blue-500"
+                className="group absolute pointer-events-auto hover:ring-1 hover:ring-red-500"
               >
                 <img
                   src={ann.imageDataUrl}
@@ -407,10 +407,10 @@ function PdfPageCanvas({
                 opacity: ann.type === 'highlight' ? 0.36 : 1,
                 border:
                   ann.type === 'rect' || ann.type === 'circle'
-                    ? `2px solid ${ann.color || '#1D4ED8'}`
+                    ? `2px solid ${ann.color || '#DC2626'}`
                     : 'none',
                 borderBottom:
-                  ann.type === 'underline' ? `2.5px solid ${ann.color || '#1D4ED8'}` : undefined,
+                  ann.type === 'underline' ? `2.5px solid ${ann.color || '#DC2626'}` : undefined,
                 borderRadius: ann.type === 'circle' ? '9999px' : '2px',
               }}
               className="group absolute pointer-events-auto"
@@ -475,7 +475,7 @@ function PdfPageCanvas({
         {inlineTextPos && (
           <div
             style={{ left: `${inlineTextPos.x * 100}%`, top: `${inlineTextPos.y * 100}%` }}
-            className="absolute z-20 flex items-center gap-1 bg-white dark:bg-[#121620] border border-[#1D4ED8] rounded-md shadow-md p-1"
+            className="absolute z-20 flex items-center gap-1 bg-white dark:bg-[#121620] border border-[#DC2626] rounded-md shadow-md p-1"
             onPointerDown={(e) => e.stopPropagation()}
           >
             <input
@@ -492,7 +492,7 @@ function PdfPageCanvas({
             />
             <button
               onClick={commitInlineText}
-              className="px-2 py-1 text-xs font-medium bg-[#1D4ED8] text-white rounded"
+              className="px-2 py-1 text-xs font-medium bg-[#DC2626] text-white rounded"
             >
               Add
             </button>
@@ -527,7 +527,7 @@ export function PdfReaderView({
   const [searchResults, setSearchResults] = useState<PdfSearchMatch[]>([]);
   const [searching, setSearching] = useState(false);
   const [activeTool, setActiveTool] = useState<EditorTool>('select');
-  const [activeColor, setActiveColor] = useState('#1D4ED8');
+  const [activeColor, setActiveColor] = useState('#DC2626');
   const [textSize, setTextSize] = useState(14);
   const [annotations, setAnnotations] = useState<PdfAnnotationItem[]>([]);
   const [saving, setSaving] = useState(false);
@@ -742,7 +742,7 @@ export function PdfReaderView({
   return (
     <div
       ref={containerRef}
-      className="fixed inset-0 z-40 flex flex-col bg-[#F1F3F6] dark:bg-[#0B0E14] text-[#111827] dark:text-[#F1F5F9]"
+      className="fixed inset-0 z-40 flex flex-col bg-[#F1F3F6] dark:bg-[#0F1115] text-[#111827] dark:text-[#F1F5F9]"
     >
       {/* Top Reader Toolbar */}
       <header className="flex items-center justify-between gap-2 px-3 sm:px-4 h-14 bg-white dark:bg-[#121620] border-b border-[#E4E7EC] dark:border-[#252C3B] shrink-0">
@@ -818,7 +818,7 @@ export function PdfReaderView({
             title="Bookmark page"
             aria-label="Bookmark page"
             className={`min-w-[38px] min-h-[38px] flex items-center justify-center rounded-lg hover:bg-[#F1F3F6] dark:hover:bg-[#191F2C] ${
-              isBookmarked ? 'text-[#1D4ED8] dark:text-[#3B82F6]' : 'text-[#5B6472] dark:text-[#94A3B8]'
+              isBookmarked ? 'text-[#DC2626] dark:text-[#EF4444]' : 'text-[#5B6472] dark:text-[#94A3B8]'
             }`}
           >
             <Bookmark className="w-4 h-4" fill={isBookmarked ? 'currentColor' : 'none'} />
@@ -828,7 +828,7 @@ export function PdfReaderView({
             title="Toggle dark reading mode"
             aria-label="Toggle dark reading mode"
             className={`min-w-[38px] min-h-[38px] flex items-center justify-center rounded-lg hover:bg-[#F1F3F6] dark:hover:bg-[#191F2C] ${
-              darkReading ? 'text-[#1D4ED8] dark:text-[#3B82F6]' : 'text-[#5B6472] dark:text-[#94A3B8]'
+              darkReading ? 'text-[#DC2626] dark:text-[#EF4444]' : 'text-[#5B6472] dark:text-[#94A3B8]'
             }`}
           >
             {darkReading ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
@@ -839,7 +839,7 @@ export function PdfReaderView({
               onAskAi(sel);
             }}
             title="Ask AI Assistant"
-            className="hidden sm:inline-flex items-center gap-1.5 px-3 h-9 text-xs font-medium bg-[#F1F3F6] dark:bg-[#191F2C] hover:bg-blue-50 dark:hover:bg-blue-950/40 text-[#1D4ED8] dark:text-[#60A5FA] rounded-lg whitespace-nowrap"
+            className="hidden sm:inline-flex items-center gap-1.5 px-3 h-9 text-xs font-medium bg-[#F1F3F6] dark:bg-[#191F2C] hover:bg-red-50 dark:hover:bg-red-950/40 text-[#DC2626] dark:text-[#F87171] rounded-lg whitespace-nowrap"
           >
             <Sparkles className="w-3.5 h-3.5" />
             AI
@@ -875,7 +875,7 @@ export function PdfReaderView({
             <button
               onClick={() => handleSaveAnnotatedPdf(false)}
               disabled={saving}
-              className="inline-flex items-center gap-1.5 px-3 h-9 text-xs font-medium bg-[#1D4ED8] hover:bg-[#1E40AF] text-white rounded-lg whitespace-nowrap disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 px-3 h-9 text-xs font-medium bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-lg whitespace-nowrap disabled:opacity-60"
             >
               {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
               Save
@@ -883,7 +883,7 @@ export function PdfReaderView({
           ) : (
             <button
               onClick={() => downloadBytes(currentBytes, documentRecord.fileName)}
-              className="inline-flex items-center gap-1.5 px-3 h-9 text-xs font-medium bg-[#1D4ED8] hover:bg-[#1E40AF] text-white rounded-lg whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3 h-9 text-xs font-medium bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-lg whitespace-nowrap"
             >
               <Download className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Download</span>
@@ -914,7 +914,7 @@ export function PdfReaderView({
                 onClick={() => setActiveTool(t.id)}
                 className={`inline-flex items-center gap-1.5 px-2.5 h-8 text-xs font-medium rounded-md whitespace-nowrap shrink-0 transition-colors ${
                   activeTool === t.id
-                    ? 'bg-[#1D4ED8] text-white'
+                    ? 'bg-[#DC2626] text-white'
                     : 'text-[#5B6472] dark:text-[#94A3B8] hover:bg-[#F1F3F6] dark:hover:bg-[#191F2C]'
                 }`}
               >
@@ -956,12 +956,12 @@ export function PdfReaderView({
             </select>
           )}
           <div className="flex items-center gap-1">
-            {['#1D4ED8', '#111827', '#DC2626', '#059669'].map((col) => (
+            {['#DC2626', '#111827', '#DC2626', '#059669'].map((col) => (
               <button
                 key={col}
                 onClick={() => setActiveColor(col)}
                 className={`w-5 h-5 rounded-full border-2 ${
-                  activeColor === col ? 'border-[#1D4ED8] scale-110' : 'border-white dark:border-[#121620]'
+                  activeColor === col ? 'border-[#DC2626] scale-110' : 'border-white dark:border-[#121620]'
                 }`}
                 style={{ backgroundColor: col }}
                 aria-label={`Color ${col}`}
@@ -987,6 +987,14 @@ export function PdfReaderView({
             </>
           )}
         </div>
+      </div>
+
+      {/* Reading progress hairline */}
+      <div className="h-[2px] w-full bg-[#EAECEF] dark:bg-[#1A202D] shrink-0">
+        <div
+          className="h-full bg-[#DC2626] dark:bg-[#EF4444] transition-all duration-200"
+          style={{ width: `${pageCount > 0 ? Math.min(100, (currentPage / pageCount) * 100) : 0}%` }}
+        />
       </div>
 
       {/* Main Content Body */}
@@ -1027,7 +1035,7 @@ export function PdfReaderView({
                     }}
                     className={`w-full flex flex-col items-center gap-1.5 p-2 rounded-lg border transition-colors ${
                       currentPage === num
-                        ? 'border-[#1D4ED8] bg-blue-50/50 dark:bg-blue-950/30'
+                        ? 'border-[#DC2626] bg-red-50/50 dark:bg-red-950/30'
                         : 'border-transparent hover:bg-[#F1F3F6] dark:hover:bg-[#191F2C]'
                     }`}
                   >
@@ -1038,7 +1046,7 @@ export function PdfReaderView({
                         className="w-28 rounded border border-[#E4E7EC] dark:border-[#252C3B] bg-white"
                       />
                     ) : (
-                      <div className="w-28 h-36 rounded border border-[#E4E7EC] dark:border-[#252C3B] bg-[#F8F9FB] dark:bg-[#0B0E14] flex items-center justify-center text-xs text-[#94A3B8] tabular-nums">
+                      <div className="w-28 h-36 rounded border border-[#E4E7EC] dark:border-[#252C3B] bg-[#F8F9FB] dark:bg-[#0F1115] flex items-center justify-center text-xs text-[#94A3B8] tabular-nums">
                         {num}
                       </div>
                     )}
@@ -1062,7 +1070,7 @@ export function PdfReaderView({
                         className="w-full flex items-center justify-between px-3 py-2 text-xs font-medium rounded-lg hover:bg-[#F1F3F6] dark:hover:bg-[#191F2C]"
                       >
                         <span className="flex items-center gap-2">
-                          <Bookmark className="w-3.5 h-3.5 text-[#1D4ED8]" fill="currentColor" />
+                          <Bookmark className="w-3.5 h-3.5 text-[#DC2626]" fill="currentColor" />
                           Page {p}
                         </span>
                         <span className="text-[#94A3B8]">Jump</span>
@@ -1081,7 +1089,7 @@ export function PdfReaderView({
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
                       placeholder="Find in PDF..."
-                      className="w-full pl-8 pr-3 py-2 text-xs bg-[#F8F9FB] dark:bg-[#0B0E14] border border-[#E4E7EC] dark:border-[#252C3B] rounded-lg focus:outline-none focus:border-[#1D4ED8]"
+                      className="w-full pl-8 pr-3 py-2 text-xs bg-[#F8F9FB] dark:bg-[#0F1115] border border-[#E4E7EC] dark:border-[#252C3B] rounded-lg focus:outline-none focus:border-[#DC2626]"
                     />
                   </form>
                   {searching && (
@@ -1098,11 +1106,11 @@ export function PdfReaderView({
                       <button
                         key={m.page}
                         onClick={() => jumpToPage(m.page)}
-                        className="w-full text-left p-2.5 rounded-lg bg-[#F8F9FB] dark:bg-[#0B0E14] hover:border-[#1D4ED8]/50 border border-[#E4E7EC] dark:border-[#252C3B] space-y-1"
+                        className="w-full text-left p-2.5 rounded-lg bg-[#F8F9FB] dark:bg-[#0F1115] hover:border-[#DC2626]/50 border border-[#E4E7EC] dark:border-[#252C3B] space-y-1"
                       >
                         <div className="flex items-center justify-between text-[11px] font-medium">
                           <span>Page {m.page}</span>
-                          <span className="font-mono text-[#1D4ED8] dark:text-[#3B82F6] tabular-nums">
+                          <span className="font-mono text-[#DC2626] dark:text-[#EF4444] tabular-nums">
                             {m.count} match{m.count === 1 ? '' : 'es'}
                           </span>
                         </div>
@@ -1119,10 +1127,10 @@ export function PdfReaderView({
         )}
 
         {/* Scrollable PDF Viewport */}
-        <main className="flex-1 overflow-auto p-4 sm:p-6 space-y-5">
+        <main className="flex-1 overflow-auto p-5 sm:p-8 space-y-7 pdf-desk-bg">
           {passwordNeeded ? (
             <div className="max-w-sm mx-auto mt-16 bg-white dark:bg-[#121620] border border-[#E4E7EC] dark:border-[#252C3B] rounded-xl p-6 space-y-4 text-center">
-              <Lock className="w-7 h-7 text-[#1D4ED8] mx-auto" />
+              <Lock className="w-7 h-7 text-[#DC2626] mx-auto" />
               <div>
                 <h2 className="text-base font-semibold">Password Required</h2>
                 <p className="text-xs text-[#5B6472] dark:text-[#94A3B8] mt-1">
@@ -1141,11 +1149,11 @@ export function PdfReaderView({
                   value={passwordInput}
                   onChange={(e) => setPasswordInput(e.target.value)}
                   placeholder="Document password"
-                  className="w-full px-3 py-2 text-sm bg-[#F8F9FB] dark:bg-[#0B0E14] border border-[#E4E7EC] dark:border-[#252C3B] rounded-lg"
+                  className="w-full px-3 py-2 text-sm bg-[#F8F9FB] dark:bg-[#0F1115] border border-[#E4E7EC] dark:border-[#252C3B] rounded-lg"
                 />
                 <button
                   type="submit"
-                  className="w-full py-2 text-sm font-medium bg-[#1D4ED8] hover:bg-[#1E40AF] text-white rounded-lg"
+                  className="w-full py-2 text-sm font-medium bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-lg"
                 >
                   Unlock & Open
                 </button>
@@ -1158,7 +1166,7 @@ export function PdfReaderView({
             </div>
           ) : !pdfDoc ? (
             <div className="flex flex-col items-center justify-center h-64 gap-3 text-sm text-[#5B6472]">
-              <Loader2 className="w-6 h-6 animate-spin text-[#1D4ED8]" />
+              <Loader2 className="w-6 h-6 animate-spin text-[#DC2626]" />
               Rendering document...
             </div>
           ) : (

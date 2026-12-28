@@ -322,7 +322,7 @@ export function ScanOcrView({ onSaveNewPdf, onOpenDocumentInReader, onNotify }: 
           {!cameraActive ? (
             <button
               onClick={startCamera}
-              className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-sm font-medium bg-[#1D4ED8] hover:bg-[#1E40AF] text-white rounded-lg whitespace-nowrap"
+              className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-sm font-medium bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-lg whitespace-nowrap"
             >
               <Camera className="w-4 h-4" />
               Open Camera
@@ -371,7 +371,7 @@ export function ScanOcrView({ onSaveNewPdf, onOpenDocumentInReader, onNotify }: 
       {/* Scan Queue & Export Controls */}
       {pages.length === 0 && !cameraActive ? (
         <div className="bg-white dark:bg-[#121620] border border-dashed border-[#CBD5E1] dark:border-[#334155] rounded-xl p-12 text-center space-y-3">
-          <FileSearch className="w-9 h-9 text-[#1D4ED8] dark:text-[#3B82F6] mx-auto" />
+          <FileSearch className="w-9 h-9 text-[#DC2626] dark:text-[#EF4444] mx-auto" />
           <div>
             <h2 className="text-base font-semibold">No scanned pages yet</h2>
             <p className="text-xs text-[#5B6472] dark:text-[#94A3B8] mt-1 max-w-md mx-auto">
@@ -389,7 +389,7 @@ export function ScanOcrView({ onSaveNewPdf, onOpenDocumentInReader, onNotify }: 
                   type="text"
                   value={docTitle}
                   onChange={(e) => setDocTitle(e.target.value)}
-                  className="w-full sm:max-w-xs px-3 py-1.5 text-sm bg-[#F8F9FB] dark:bg-[#0B0E14] border border-[#E4E7EC] dark:border-[#252C3B] rounded-lg"
+                  className="w-full sm:max-w-xs px-3 py-1.5 text-sm bg-[#F8F9FB] dark:bg-[#0F1115] border border-[#E4E7EC] dark:border-[#252C3B] rounded-lg"
                 />
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -404,7 +404,7 @@ export function ScanOcrView({ onSaveNewPdf, onOpenDocumentInReader, onNotify }: 
                 <button
                   disabled={busy}
                   onClick={() => runOcrAndExport(true)}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium bg-[#1D4ED8] hover:bg-[#1E40AF] text-white rounded-lg disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-lg disabled:opacity-50"
                 >
                   {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
                   Run OCR & Create Searchable PDF
@@ -413,7 +413,7 @@ export function ScanOcrView({ onSaveNewPdf, onOpenDocumentInReader, onNotify }: 
             </div>
 
             {ocrProgress && (
-              <div className="flex items-center gap-2 text-xs text-[#1D4ED8] dark:text-[#60A5FA] px-1">
+              <div className="flex items-center gap-2 text-xs text-[#DC2626] dark:text-[#F87171] px-1">
                 <Loader2 className="w-4 h-4 animate-spin" />
                 {ocrProgress}
               </div>
@@ -489,7 +489,7 @@ export function ScanOcrView({ onSaveNewPdf, onOpenDocumentInReader, onNotify }: 
                     </div>
 
                     {p.ocrText && (
-                      <div className="text-[11px] text-[#5B6472] dark:text-[#94A3B8] bg-[#F8F9FB] dark:bg-[#0B0E14] rounded-lg p-2.5 max-h-24 overflow-y-auto whitespace-pre-wrap">
+                      <div className="text-[11px] text-[#5B6472] dark:text-[#94A3B8] bg-[#F8F9FB] dark:bg-[#0F1115] rounded-lg p-2.5 max-h-24 overflow-y-auto whitespace-pre-wrap">
                         {p.ocrText}
                       </div>
                     )}

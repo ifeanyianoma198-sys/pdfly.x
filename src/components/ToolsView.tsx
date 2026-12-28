@@ -29,6 +29,8 @@ import {
   FileOutput,
   FileInput,
   ListOrdered,
+  Search,
+  ArrowUpRight,
 } from 'lucide-react';
 import type { PdfDocumentRecord, ToolId } from '../types/pdf';
 import { getDocumentBlob } from '../lib/indexedDb';
@@ -124,6 +126,7 @@ export function ToolsView({
   onNotify,
 }: ToolsViewProps) {
   const [category, setCategory] = useState<Category>('all');
+  const [toolSearch, setToolSearch] = useState('');
   const [activeTool, setActiveTool] = useState<ToolId | null>(initialToolId);
   const [selectedDocId, setSelectedDocId] = useState<string>('');
   const [uploadedFiles, setUploadedFiles] = useState<File[]>([]);
@@ -143,7 +146,7 @@ export function ToolsView({
   const [pageNumStart, setPageNumStart] = useState(1);
   const [wmText, setWmText] = useState('CONFIDENTIAL');
   const [wmOpacity, setWmOpacity] = useState(0.2);
-  const [wmColor, setWmColor] = useState('#1D4ED8');
+  const [wmColor, setWmColor] = useState('#DC2626');
   const [userPassword, setUserPassword] = useState('');
   const [ownerPassword, setOwnerPassword] = useState('');
   const [allowPrinting, setAllowPrinting] = useState(true);
@@ -461,7 +464,12 @@ export function ToolsView({
     }
   };
 
-  const visibleTools = TOOL_DEFS.filter((t) => category === 'all' || t.category === category);
+  const visibleTools = TOOL_DEFS.filter((t) => {
+    const matchCat = category === 'all' || t.category === category;
+    const q = toolSearch.trim().toLowerCase();
+    const matchQuery = !q || t.name.toLowerCase().includes(q) || t.desc.toLowerCase().includes(q);
+    return matchCat && matchQuery;
+  });
   const currentDef = TOOL_DEFS.find((t) => t.id === activeTool);
 
   // Tool Workspace View
@@ -498,7 +506,7 @@ export function ToolsView({
 
         <div className="bg-white dark:bg-[#121620] border border-[#E4E7EC] dark:border-[#252C3B] rounded-xl p-5 sm:p-6 space-y-6">
           <div className="flex items-start gap-3">
-            <div className="w-10 h-10 rounded-lg bg-blue-50 dark:bg-blue-950/50 text-[#1D4ED8] dark:text-[#3B82F6] flex items-center justify-center shrink-0">
+            <div className="w-10 h-10 rounded-lg bg-red-50 dark:bg-red-950/50 text-[#DC2626] dark:text-[#EF4444] flex items-center justify-center shrink-0">
               <currentDef.icon className="w-5 h-5" />
             </div>
             <div>
@@ -521,7 +529,7 @@ export function ToolsView({
                       setSelectedDocId(e.target.value);
                       setUploadedFiles([]);
                     }}
-                    className="w-full px-3 py-2.5 text-sm bg-[#F8F9FB] dark:bg-[#0B0E14] border border-[#E4E7EC] dark:border-[#252C3B] rounded-lg"
+                    className="w-full px-3 py-2.5 text-sm bg-[#F8F9FB] dark:bg-[#0F1115] border border-[#E4E7EC] dark:border-[#252C3B] rounded-lg"
                   >
                     {activeDocs.map((d) => (
                       <option key={d.id} value={d.id}>
@@ -541,7 +549,7 @@ export function ToolsView({
                       : 'Or upload a file from device'}
                 </label>
                 <label className="flex flex-col items-center justify-center p-6 border border-dashed border-[#CBD5E1] dark:border-[#334155] rounded-xl cursor-pointer hover:bg-[#F8F9FB] dark:hover:bg-[#191F2C] transition-colors text-center">
-                  <Upload className="w-5 h-5 text-[#1D4ED8] mb-2" />
+                  <Upload className="w-5 h-5 text-[#DC2626] mb-2" />
                   <span className="text-sm font-medium">
                     {uploadedFiles.length > 0
                       ? `${uploadedFiles.length} file${uploadedFiles.length === 1 ? '' : 's'} selected`
@@ -588,14 +596,14 @@ export function ToolsView({
                 value={plainTitle}
                 onChange={(e) => setPlainTitle(e.target.value)}
                 placeholder="Document title"
-                className="w-full px-3 py-2 text-sm bg-[#F8F9FB] dark:bg-[#0B0E14] border border-[#E4E7EC] dark:border-[#252C3B] rounded-lg"
+                className="w-full px-3 py-2 text-sm bg-[#F8F9FB] dark:bg-[#0F1115] border border-[#E4E7EC] dark:border-[#252C3B] rounded-lg"
               />
               <textarea
                 rows={8}
                 value={plainText}
                 onChange={(e) => setPlainText(e.target.value)}
                 placeholder="Paste or type your text to convert into a multi-page PDF..."
-                className="w-full px-3 py-2.5 text-sm bg-[#F8F9FB] dark:bg-[#0B0E14] border border-[#E4E7EC] dark:border-[#252C3B] rounded-lg resize-y"
+                className="w-full px-3 py-2.5 text-sm bg-[#F8F9FB] dark:bg-[#0F1115] border border-[#E4E7EC] dark:border-[#252C3B] rounded-lg resize-y"
               />
             </div>
           )}
@@ -610,7 +618,7 @@ export function ToolsView({
                   onClick={() => setImgFormat(fmt)}
                   className={`px-3 py-1.5 text-xs font-medium rounded-lg border uppercase ${
                     imgFormat === fmt
-                      ? 'border-[#1D4ED8] bg-blue-50 dark:bg-blue-950/40 text-[#1D4ED8]'
+                      ? 'border-[#DC2626] bg-red-50 dark:bg-red-950/40 text-[#DC2626]'
                       : 'border-[#E4E7EC] dark:border-[#252C3B]'
                   }`}
                 >
@@ -627,7 +635,7 @@ export function ToolsView({
                 <select
                   value={pageNumPos}
                   onChange={(e) => setPageNumPos(e.target.value as typeof pageNumPos)}
-                  className="w-full px-2.5 py-2 text-xs bg-[#F8F9FB] dark:bg-[#0B0E14] border border-[#E4E7EC] dark:border-[#252C3B] rounded-lg"
+                  className="w-full px-2.5 py-2 text-xs bg-[#F8F9FB] dark:bg-[#0F1115] border border-[#E4E7EC] dark:border-[#252C3B] rounded-lg"
                 >
                   <option value="bottom-center">Bottom Center</option>
                   <option value="bottom-right">Bottom Right</option>
@@ -641,7 +649,7 @@ export function ToolsView({
                 <select
                   value={pageNumFormat}
                   onChange={(e) => setPageNumFormat(e.target.value as typeof pageNumFormat)}
-                  className="w-full px-2.5 py-2 text-xs bg-[#F8F9FB] dark:bg-[#0B0E14] border border-[#E4E7EC] dark:border-[#252C3B] rounded-lg"
+                  className="w-full px-2.5 py-2 text-xs bg-[#F8F9FB] dark:bg-[#0F1115] border border-[#E4E7EC] dark:border-[#252C3B] rounded-lg"
                 >
                   <option value="page-x-of-y">Page 1 of N</option>
                   <option value="number">1, 2, 3...</option>
@@ -654,7 +662,7 @@ export function ToolsView({
                   min={1}
                   value={pageNumStart}
                   onChange={(e) => setPageNumStart(Math.max(1, Number(e.target.value) || 1))}
-                  className="w-full px-2.5 py-2 text-xs font-mono tabular-nums bg-[#F8F9FB] dark:bg-[#0B0E14] border border-[#E4E7EC] dark:border-[#252C3B] rounded-lg"
+                  className="w-full px-2.5 py-2 text-xs font-mono tabular-nums bg-[#F8F9FB] dark:bg-[#0F1115] border border-[#E4E7EC] dark:border-[#252C3B] rounded-lg"
                 />
               </div>
             </div>
@@ -668,7 +676,7 @@ export function ToolsView({
                   type="text"
                   value={wmText}
                   onChange={(e) => setWmText(e.target.value)}
-                  className="w-full px-3 py-2 text-sm bg-[#F8F9FB] dark:bg-[#0B0E14] border border-[#E4E7EC] dark:border-[#252C3B] rounded-lg"
+                  className="w-full px-3 py-2 text-sm bg-[#F8F9FB] dark:bg-[#0F1115] border border-[#E4E7EC] dark:border-[#252C3B] rounded-lg"
                 />
               </div>
               <div>
@@ -680,17 +688,17 @@ export function ToolsView({
                   step={0.02}
                   value={wmOpacity}
                   onChange={(e) => setWmOpacity(Number(e.target.value))}
-                  className="w-full accent-[#1D4ED8] mt-2"
+                  className="w-full accent-[#DC2626] mt-2"
                 />
               </div>
               <div className="flex items-center gap-2 sm:col-span-3">
                 <span className="text-xs text-[#5B6472]">Color</span>
-                {['#1D4ED8', '#111827', '#DC2626', '#64748B'].map((c) => (
+                {['#DC2626', '#111827', '#DC2626', '#64748B'].map((c) => (
                   <button
                     key={c}
                     type="button"
                     onClick={() => setWmColor(c)}
-                    className={`w-6 h-6 rounded-full border-2 ${wmColor === c ? 'border-[#1D4ED8] scale-110' : 'border-transparent'}`}
+                    className={`w-6 h-6 rounded-full border-2 ${wmColor === c ? 'border-[#DC2626] scale-110' : 'border-transparent'}`}
                     style={{ backgroundColor: c }}
                   />
                 ))}
@@ -706,7 +714,7 @@ export function ToolsView({
                     key={m}
                     onClick={() => setSplitMode(m)}
                     className={`px-3 py-1.5 text-xs font-medium rounded-lg border ${
-                      splitMode === m ? 'border-[#1D4ED8] bg-blue-50 dark:bg-blue-950/40 text-[#1D4ED8]' : 'border-[#E4E7EC] dark:border-[#252C3B]'
+                      splitMode === m ? 'border-[#DC2626] bg-red-50 dark:bg-red-950/40 text-[#DC2626]' : 'border-[#E4E7EC] dark:border-[#252C3B]'
                     }`}
                   >
                     {m === 'every-page' ? 'Every Page' : m === 'fixed' ? 'Fixed Chunk' : 'Page Range'}
@@ -720,7 +728,7 @@ export function ToolsView({
                   value={splitFixedCount}
                   onChange={(e) => setSplitFixedCount(Math.max(1, Number(e.target.value) || 1))}
                   placeholder="Pages per file"
-                  className="w-40 px-3 py-2 text-sm font-mono bg-[#F8F9FB] dark:bg-[#0B0E14] border border-[#E4E7EC] dark:border-[#252C3B] rounded-lg"
+                  className="w-40 px-3 py-2 text-sm font-mono bg-[#F8F9FB] dark:bg-[#0F1115] border border-[#E4E7EC] dark:border-[#252C3B] rounded-lg"
                 />
               )}
               {splitMode === 'range' && (
@@ -729,7 +737,7 @@ export function ToolsView({
                   value={rangeInput}
                   onChange={(e) => setRangeInput(e.target.value)}
                   placeholder="e.g. 1-3, 5"
-                  className="w-full px-3 py-2 text-sm font-mono bg-[#F8F9FB] dark:bg-[#0B0E14] border border-[#E4E7EC] dark:border-[#252C3B] rounded-lg"
+                  className="w-full px-3 py-2 text-sm font-mono bg-[#F8F9FB] dark:bg-[#0F1115] border border-[#E4E7EC] dark:border-[#252C3B] rounded-lg"
                 />
               )}
             </div>
@@ -746,7 +754,7 @@ export function ToolsView({
                   value={rangeInput}
                   onChange={(e) => setRangeInput(e.target.value)}
                   placeholder="e.g. 1-2, 4"
-                  className="w-full px-3 py-2 text-sm font-mono bg-[#F8F9FB] dark:bg-[#0B0E14] border border-[#E4E7EC] dark:border-[#252C3B] rounded-lg"
+                  className="w-full px-3 py-2 text-sm font-mono bg-[#F8F9FB] dark:bg-[#0F1115] border border-[#E4E7EC] dark:border-[#252C3B] rounded-lg"
                 />
               </div>
               {(activeTool === 'rotate') && (
@@ -756,7 +764,7 @@ export function ToolsView({
                       key={deg}
                       onClick={() => setRotateAngle(deg)}
                       className={`px-3 py-1.5 text-xs font-mono rounded-lg border ${
-                        rotateAngle === deg ? 'border-[#1D4ED8] bg-blue-50 dark:bg-blue-950/40 text-[#1D4ED8]' : 'border-[#E4E7EC] dark:border-[#252C3B]'
+                        rotateAngle === deg ? 'border-[#DC2626] bg-red-50 dark:bg-red-950/40 text-[#DC2626]' : 'border-[#E4E7EC] dark:border-[#252C3B]'
                       }`}
                     >
                       {deg}° CW
@@ -789,7 +797,7 @@ export function ToolsView({
                       });
                       setDragIdx(null);
                     }}
-                    className="cursor-grab active:cursor-grabbing bg-[#F8F9FB] dark:bg-[#0B0E14] border border-[#E4E7EC] dark:border-[#252C3B] rounded-lg p-1.5 flex flex-col items-center gap-1"
+                    className="cursor-grab active:cursor-grabbing bg-[#F8F9FB] dark:bg-[#0F1115] border border-[#E4E7EC] dark:border-[#252C3B] rounded-lg p-1.5 flex flex-col items-center gap-1"
                   >
                     <img src={item.thumb} alt={`Page ${item.origIndex + 1}`} className="w-full h-24 object-contain bg-white rounded" />
                     <span className="inline-flex items-center gap-1 text-[11px] font-mono tabular-nums text-[#5B6472]">
@@ -815,7 +823,7 @@ export function ToolsView({
                   onClick={() => setCompressLevel(opt.id)}
                   className={`text-left p-3.5 rounded-xl border transition-colors ${
                     compressLevel === opt.id
-                      ? 'border-[#1D4ED8] bg-blue-50/50 dark:bg-blue-950/30'
+                      ? 'border-[#DC2626] bg-red-50/50 dark:bg-red-950/30'
                       : 'border-[#E4E7EC] dark:border-[#252C3B]'
                   }`}
                 >
@@ -832,7 +840,7 @@ export function ToolsView({
               <select
                 value={batchAction}
                 onChange={(e) => setBatchAction(e.target.value as typeof batchAction)}
-                className="w-full px-3 py-2 text-sm bg-[#F8F9FB] dark:bg-[#0B0E14] border border-[#E4E7EC] dark:border-[#252C3B] rounded-lg"
+                className="w-full px-3 py-2 text-sm bg-[#F8F9FB] dark:bg-[#0F1115] border border-[#E4E7EC] dark:border-[#252C3B] rounded-lg"
               >
                 <option value="page-numbers">Add Page Numbers</option>
                 <option value="watermark">Add Watermark</option>
@@ -852,7 +860,7 @@ export function ToolsView({
                     value={userPassword}
                     onChange={(e) => setUserPassword(e.target.value)}
                     placeholder="Enter strong password"
-                    className="w-full px-3 py-2 text-sm bg-[#F8F9FB] dark:bg-[#0B0E14] border border-[#E4E7EC] dark:border-[#252C3B] rounded-lg"
+                    className="w-full px-3 py-2 text-sm bg-[#F8F9FB] dark:bg-[#0F1115] border border-[#E4E7EC] dark:border-[#252C3B] rounded-lg"
                   />
                 </div>
                 <div>
@@ -862,17 +870,17 @@ export function ToolsView({
                     value={ownerPassword}
                     onChange={(e) => setOwnerPassword(e.target.value)}
                     placeholder="Permissions password"
-                    className="w-full px-3 py-2 text-sm bg-[#F8F9FB] dark:bg-[#0B0E14] border border-[#E4E7EC] dark:border-[#252C3B] rounded-lg"
+                    className="w-full px-3 py-2 text-sm bg-[#F8F9FB] dark:bg-[#0F1115] border border-[#E4E7EC] dark:border-[#252C3B] rounded-lg"
                   />
                 </div>
               </div>
               <div className="flex flex-wrap gap-4 text-xs">
                 <label className="flex items-center gap-2 cursor-pointer">
-                  <input type="checkbox" checked={allowPrinting} onChange={(e) => setAllowPrinting(e.target.checked)} className="accent-[#1D4ED8]" />
+                  <input type="checkbox" checked={allowPrinting} onChange={(e) => setAllowPrinting(e.target.checked)} className="accent-[#DC2626]" />
                   Allow printing
                 </label>
                 <label className="flex items-center gap-2 cursor-pointer">
-                  <input type="checkbox" checked={allowCopying} onChange={(e) => setAllowCopying(e.target.checked)} className="accent-[#1D4ED8]" />
+                  <input type="checkbox" checked={allowCopying} onChange={(e) => setAllowCopying(e.target.checked)} className="accent-[#DC2626]" />
                   Allow text copying
                 </label>
               </div>
@@ -887,7 +895,7 @@ export function ToolsView({
                 value={unlockPassword}
                 onChange={(e) => setUnlockPassword(e.target.value)}
                 placeholder="Enter current PDF password"
-                className="w-full px-3 py-2 text-sm bg-[#F8F9FB] dark:bg-[#0B0E14] border border-[#E4E7EC] dark:border-[#252C3B] rounded-lg"
+                className="w-full px-3 py-2 text-sm bg-[#F8F9FB] dark:bg-[#0F1115] border border-[#E4E7EC] dark:border-[#252C3B] rounded-lg"
               />
             </div>
           )}
@@ -902,7 +910,7 @@ export function ToolsView({
                   type="checkbox"
                   checked={saveToLibrary}
                   onChange={(e) => setSaveToLibrary(e.target.checked)}
-                  className="accent-[#1D4ED8]"
+                  className="accent-[#DC2626]"
                 />
                 Also save output PDF to my PDFLY library
               </label>
@@ -919,7 +927,7 @@ export function ToolsView({
             <button
               onClick={runTool}
               disabled={processing}
-              className="inline-flex items-center gap-2 px-5 py-2.5 min-h-[44px] text-sm font-medium bg-[#1D4ED8] hover:bg-[#1E40AF] text-white rounded-lg transition-colors disabled:opacity-60"
+              className="inline-flex items-center gap-2 px-5 py-2.5 min-h-[44px] text-sm font-medium bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-lg transition-colors disabled:opacity-60"
             >
               {processing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
               {isReaderShortcut ? 'Open in PDF Editor' : `Run ${currentDef.name}`}
@@ -930,17 +938,60 @@ export function ToolsView({
     );
   }
 
+  const SECTION_GROUPS: Array<{ id: Exclude<Category, 'all'>; title: string; subtitle: string }> = [
+    { id: 'edit', title: 'Edit & Annotate', subtitle: 'Markup, numbering, and stamps' },
+    { id: 'convert', title: 'Convert Formats', subtitle: 'Seamless bi-directional conversion' },
+    { id: 'organize', title: 'Organize & Compress', subtitle: 'Restructure pages and optimize size' },
+    { id: 'security', title: 'Security & Privacy', subtitle: 'Encryption, signatures, and redaction' },
+  ];
+
+  const renderToolCard = (tool: ToolDef) => {
+    const Icon = tool.icon;
+    return (
+      <button
+        key={tool.id}
+        onClick={() => setActiveTool(tool.id)}
+        className="group btn-tactile surface-card surface-card-hover text-left p-4 bg-white dark:bg-[#121620] border border-[#E4E7EC] dark:border-[#252C3B] hover:border-[#DC2626]/50 dark:hover:border-[#EF4444]/50 rounded-2xl flex items-start gap-3.5"
+      >
+        <div className="w-10 h-10 rounded-xl bg-[#F1F3F6] dark:bg-[#191F2C] group-hover:bg-red-50 dark:group-hover:bg-red-950/60 text-[#DC2626] dark:text-[#F87171] flex items-center justify-center shrink-0 transition-colors">
+          <Icon className="w-[18px] h-[18px]" />
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-[14px] font-semibold text-[#111827] dark:text-[#F8FAFC] truncate">
+              {tool.name}
+            </h3>
+            <ArrowUpRight className="w-3.5 h-3.5 text-[#94A3B8] opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
+          </div>
+          <p className="text-xs text-[#5B6472] dark:text-[#94A3B8] mt-0.5 leading-snug">{tool.desc}</p>
+        </div>
+      </button>
+    );
+  };
+
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6 animate-pdfly-in">
-      <div>
-        <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight">PDF Tools</h1>
-        <p className="text-sm text-[#5B6472] dark:text-[#94A3B8] mt-1">
-          Real browser-side processing for editing, conversion, organization, security, and batch workflows.
-        </p>
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-7 animate-pdfly-in">
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+        <div>
+          <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight">PDF Tools</h1>
+          <p className="text-sm text-[#5B6472] dark:text-[#94A3B8] mt-1">
+            All 25 tools run directly in your browser for speed and document privacy.
+          </p>
+        </div>
+        <div className="relative w-full md:w-72">
+          <Search className="w-4 h-4 text-[#94A3B8] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="search"
+            value={toolSearch}
+            onChange={(e) => setToolSearch(e.target.value)}
+            placeholder="Find a tool..."
+            className="w-full pl-9 pr-3 py-2 text-sm bg-white dark:bg-[#121620] border border-[#E4E7EC] dark:border-[#252C3B] rounded-xl surface-card focus:outline-none focus:ring-2 focus:ring-[#DC2626]/25 focus:border-[#DC2626]"
+          />
+        </div>
       </div>
 
       {/* Category Filter Tabs */}
-      <div className="flex items-center gap-1 p-1 bg-[#F1F3F6] dark:bg-[#191F2C] rounded-lg w-fit overflow-x-auto max-w-full">
+      <div className="flex items-center gap-1 p-1 bg-[#EAECEF] dark:bg-[#171C28] rounded-xl w-fit overflow-x-auto max-w-full">
         {(
           [
             { id: 'all', label: 'All Tools' },
@@ -953,9 +1004,9 @@ export function ToolsView({
           <button
             key={c.id}
             onClick={() => setCategory(c.id)}
-            className={`px-3.5 py-1.5 text-xs font-medium rounded-md whitespace-nowrap shrink-0 transition-colors ${
+            className={`px-3.5 py-1.5 text-xs font-medium rounded-lg whitespace-nowrap shrink-0 transition-all ${
               category === c.id
-                ? 'bg-white dark:bg-[#121620] text-[#111827] dark:text-[#F1F5F9] shadow-xs'
+                ? 'bg-white dark:bg-[#121620] text-[#111827] dark:text-[#F8FAFC] shadow-xs'
                 : 'text-[#5B6472] dark:text-[#94A3B8]'
             }`}
           >
@@ -964,28 +1015,35 @@ export function ToolsView({
         ))}
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-        {visibleTools.map((tool) => {
-          const Icon = tool.icon;
-          return (
-            <button
-              key={tool.id}
-              onClick={() => setActiveTool(tool.id)}
-              className="group text-left p-4 bg-white dark:bg-[#121620] border border-[#E4E7EC] dark:border-[#252C3B] hover:border-[#1D4ED8]/50 dark:hover:border-[#3B82F6]/50 rounded-xl transition-all flex items-start gap-3.5"
-            >
-              <div className="w-9 h-9 rounded-lg bg-[#F1F3F6] dark:bg-[#191F2C] group-hover:bg-blue-50 dark:group-hover:bg-blue-950/50 text-[#1D4ED8] dark:text-[#3B82F6] flex items-center justify-center shrink-0 transition-colors">
-                <Icon className="w-4 h-4" />
-              </div>
-              <div className="min-w-0">
-                <h3 className="text-sm font-semibold text-[#111827] dark:text-[#F1F5F9] truncate">
-                  {tool.name}
-                </h3>
-                <p className="text-xs text-[#5B6472] dark:text-[#94A3B8] mt-0.5">{tool.desc}</p>
-              </div>
-            </button>
-          );
-        })}
-      </div>
+      {visibleTools.length === 0 ? (
+        <div className="bg-white dark:bg-[#121620] border border-[#E4E7EC] dark:border-[#252C3B] rounded-2xl p-10 text-center text-sm text-[#5B6472]">
+          No tools match "{toolSearch}".
+        </div>
+      ) : category === 'all' && !toolSearch.trim() ? (
+        <div className="space-y-8">
+          {SECTION_GROUPS.map((grp) => {
+            const grpTools = visibleTools.filter((t) => t.category === grp.id);
+            if (!grpTools.length) return null;
+            return (
+              <section key={grp.id} className="space-y-3">
+                <div className="flex items-baseline gap-2.5 border-b border-[#E4E7EC] dark:border-[#252C3B] pb-2">
+                  <h2 className="text-[16px] font-semibold text-[#111827] dark:text-[#F8FAFC]">
+                    {grp.title}
+                  </h2>
+                  <span className="text-xs text-[#5B6472] dark:text-[#94A3B8]">{grp.subtitle}</span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                  {grpTools.map(renderToolCard)}
+                </div>
+              </section>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+          {visibleTools.map(renderToolCard)}
+        </div>
+      )}
     </div>
   );
 }

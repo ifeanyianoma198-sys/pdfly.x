@@ -122,6 +122,7 @@ async function startServer() {
               required: ['title', 'questions'],
             },
           },
+          generation_config: { thinking_level: 'low' },
           store: false,
         });
 
@@ -166,6 +167,7 @@ async function startServer() {
         model: 'gemini-helium',
         input: composedPrompt,
         system_instruction: BASE_SYSTEM_INSTRUCTION,
+        generation_config: { thinking_level: 'low' },
         store: false,
       });
 

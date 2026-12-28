@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react';
 import {
-  FileText,
   FilePlus2,
   Upload,
   Search,
@@ -14,9 +13,14 @@ import {
   ArrowUpRight,
   Clock,
   Sparkles,
+  LayoutGrid,
+  List as ListIcon,
+  Command,
 } from 'lucide-react';
 import type { NavSection, PdfDocumentRecord, ToolId } from '../types/pdf';
 import { formatBytes, formatRelativeDate } from '../lib/indexedDb';
+import { PdfFileIcon } from './PdfLogo';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface HomeDashboardProps {
   documents: PdfDocumentRecord[];
@@ -25,6 +29,7 @@ interface HomeDashboardProps {
   storageQuota: number;
   onImportClick: () => void;
   onCreateClick: () => void;
+  onOpenCommand: () => void;
   onOpenDocument: (doc: PdfDocumentRecord) => void;
   onToggleStar: (doc: PdfDocumentRecord) => void;
   onNavigate: (section: NavSection) => void;
@@ -46,6 +51,13 @@ const QUICK_TOOLS: Array<{
   { id: 'scan', label: 'Scan & OCR', desc: 'Searchable PDF', icon: ScanLine },
 ];
 
+function getGreeting(): string {
+  const h = new Date().getHours();
+  if (h < 12) return 'Good morning';
+  if (h < 18) return 'Good afternoon';
+  return 'Good evening';
+}
+
 export function HomeDashboard({
   documents,
   folderCount,
@@ -53,6 +65,7 @@ export function HomeDashboard({
   storageQuota,
   onImportClick,
   onCreateClick,
+  onOpenCommand,
   onOpenDocument,
   onToggleStar,
   onNavigate,
@@ -61,6 +74,7 @@ export function HomeDashboard({
 }: HomeDashboardProps) {
   const [search, setSearch] = useState('');
   const [tab, setTab] = useState<'recent' | 'opened' | 'starred'>('recent');
+  const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
 
   const activeDocs = useMemo(() => documents.filter((d) => !d.trashed), [documents]);
   const starredCount = useMemo(() => activeDocs.filter((d) => d.starred).length, [activeDocs]);
@@ -88,89 +102,127 @@ export function HomeDashboard({
 
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-8 animate-pdfly-in">
-      {/* Header & Primary Actions */}
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-[#111827] dark:text-[#F1F5F9]">
-            Workspace
-          </h1>
-          <p className="text-sm text-[#5B6472] dark:text-[#94A3B8] mt-1">
-            Read, edit, convert, scan, and summarize your PDF library in one place.
-          </p>
-        </div>
-        <div className="flex items-center gap-2.5 shrink-0">
-          <button
-            onClick={onCreateClick}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-sm font-medium bg-white dark:bg-[#121620] border border-[#E4E7EC] dark:border-[#252C3B] hover:bg-[#F1F3F6] dark:hover:bg-[#191F2C] rounded-lg transition-colors whitespace-nowrap shrink-0"
-          >
-            <FilePlus2 className="w-4 h-4" />
-            Create PDF
-          </button>
-          <button
-            onClick={onImportClick}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-sm font-medium bg-[#1D4ED8] hover:bg-[#1E40AF] text-white rounded-lg transition-colors whitespace-nowrap shrink-0"
-          >
-            <Upload className="w-4 h-4" />
-            Import PDF
-          </button>
-        </div>
-      </div>
-
-      {/* Search bar */}
-      <div className="relative">
-        <Search className="w-4 h-4 text-[#5B6472] dark:text-[#94A3B8] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-        <input
-          type="search"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search documents by title or filename..."
-          className="w-full pl-10 pr-4 py-2.5 min-h-[44px] text-sm bg-white dark:bg-[#121620] border border-[#E4E7EC] dark:border-[#252C3B] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/25 focus:border-[#1D4ED8] transition-shadow"
-        />
-      </div>
-
-      {/* Clean hairline summary metrics strip (real computed numbers) */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 bg-white dark:bg-[#121620] border border-[#E4E7EC] dark:border-[#252C3B] rounded-xl divide-y lg:divide-y-0 lg:divide-x divide-[#E4E7EC] dark:divide-[#252C3B]">
-        <div className="p-4 sm:p-5">
-          <div className="text-xs text-[#5B6472] dark:text-[#94A3B8]">Documents</div>
-          <div className="text-2xl font-semibold tabular-nums mt-1">{activeDocs.length}</div>
-        </div>
-        <div className="p-4 sm:p-5">
-          <div className="text-xs text-[#5B6472] dark:text-[#94A3B8]">Starred</div>
-          <div className="text-2xl font-semibold tabular-nums mt-1">{starredCount}</div>
-        </div>
-        <div className="p-4 sm:p-5">
-          <div className="text-xs text-[#5B6472] dark:text-[#94A3B8]">Folders</div>
-          <div className="text-2xl font-semibold tabular-nums mt-1">{folderCount}</div>
-        </div>
-        <div className="p-4 sm:p-5">
-          <div className="flex items-center justify-between text-xs text-[#5B6472] dark:text-[#94A3B8]">
-            <span>Local storage</span>
-            <span className="font-mono tabular-nums">{usagePct < 0.1 && storageUsed > 0 ? '<0.1%' : `${usagePct.toFixed(1)}%`}</span>
+      {/* Crisp White & Classic PDF Red Studio Hero */}
+      <section className="relative overflow-hidden rounded-2xl bg-white dark:bg-[#161920] border border-[#E5E7EB] dark:border-[#262B36] px-6 py-7 sm:px-8 sm:py-8 surface-card">
+        <div
+          aria-hidden="true"
+          className="hidden md:flex items-center justify-center pointer-events-none absolute right-8 top-1/2 -translate-y-1/2 opacity-90"
+        >
+          <div className="relative w-36 h-40">
+            <div className="absolute inset-0 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200/80 dark:border-red-900/50 -rotate-6 translate-x-[-14px] translate-y-[4px]" />
+            <div className="relative w-full h-full rounded-xl bg-white dark:bg-[#1F2430] border border-[#E5E7EB] dark:border-[#2F3646] shadow-[0_14px_30px_-10px_rgba(220,38,38,0.2)] flex flex-col items-center justify-center gap-2 rotate-3">
+              <PdfFileIcon className="w-16 h-16" />
+              <div className="w-16 h-1.5 rounded-full bg-gray-100 dark:bg-gray-700" />
+              <div className="w-12 h-1.5 rounded-full bg-gray-100 dark:bg-gray-700" />
+            </div>
           </div>
-          <div className="text-lg font-semibold font-mono tabular-nums mt-1">
+        </div>
+
+        <div className="relative z-10 flex flex-col justify-between gap-5 max-w-xl">
+          <div className="space-y-2">
+            <h1 className="text-2xl sm:text-[32px] font-semibold tracking-tight text-[#111827] dark:text-[#F9FAFB] leading-[1.15]">
+              {getGreeting()}, your PDF desk is ready.
+            </h1>
+            <p className="text-sm text-[#4B5563] dark:text-[#9CA3AF] leading-relaxed">
+              Open, edit, sign, convert, scan, and chat with your PDFs. Drag any PDF onto this window to import instantly.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              onClick={onImportClick}
+              className="btn-tactile inline-flex items-center justify-center gap-2 px-5 py-2.5 min-h-[44px] text-sm font-semibold bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-xl shadow-[0_6px_16px_-6px_rgba(220,38,38,0.6)] whitespace-nowrap shrink-0"
+            >
+              <Upload className="w-4 h-4" />
+              Import PDF
+            </button>
+            <button
+              onClick={onCreateClick}
+              className="btn-tactile inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-sm font-medium bg-[#F9FAFB] dark:bg-[#1E232D] hover:bg-gray-100 dark:hover:bg-[#262C38] border border-[#E5E7EB] dark:border-[#2F3646] text-[#111827] dark:text-[#F3F4F6] rounded-xl whitespace-nowrap shrink-0"
+            >
+              <FilePlus2 className="w-4 h-4 text-[#DC2626]" />
+              Create PDF
+            </button>
+            <PWAInstallButton variant="banner" />
+          </div>
+        </div>
+      </section>
+
+      {/* Search bar + Command Palette button */}
+      <div className="flex items-center gap-2.5">
+        <div className="relative flex-1">
+          <Search className="w-4 h-4 text-[#6B7280] dark:text-[#9CA3AF] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search documents by title or filename..."
+            className="w-full pl-10 pr-4 py-2.5 min-h-[46px] text-sm bg-white dark:bg-[#161920] border border-[#E5E7EB] dark:border-[#262B36] rounded-xl surface-card focus:outline-none focus:ring-2 focus:ring-[#DC2626]/20 focus:border-[#DC2626] transition-all"
+          />
+        </div>
+        <button
+          onClick={onOpenCommand}
+          className="btn-tactile hidden sm:inline-flex items-center gap-2 px-3.5 min-h-[46px] text-xs font-medium text-[#4B5563] dark:text-[#9CA3AF] bg-white dark:bg-[#161920] border border-[#E5E7EB] dark:border-[#262B36] hover:border-[#DC2626]/40 rounded-xl surface-card whitespace-nowrap shrink-0"
+          title="Open quick command palette"
+        >
+          <Command className="w-3.5 h-3.5" />
+          Commands
+          <kbd className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[#F3F4F6] dark:bg-[#232833]">
+            ⌘K
+          </kbd>
+        </button>
+      </div>
+
+      {/* Real Metrics Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 bg-white dark:bg-[#161920] border border-[#E5E7EB] dark:border-[#262B36] rounded-2xl surface-card divide-y lg:divide-y-0 lg:divide-x divide-[#E5E7EB] dark:divide-[#262B36]">
+        <div className="p-4 sm:p-5">
+          <div className="text-xs font-medium text-[#6B7280] dark:text-[#9CA3AF]">Documents</div>
+          <div className="text-2xl sm:text-[28px] font-semibold font-display tabular-nums mt-1 leading-none">
+            {activeDocs.length}
+          </div>
+        </div>
+        <div className="p-4 sm:p-5">
+          <div className="text-xs font-medium text-[#6B7280] dark:text-[#9CA3AF]">Starred</div>
+          <div className="text-2xl sm:text-[28px] font-semibold font-display tabular-nums mt-1 leading-none">
+            {starredCount}
+          </div>
+        </div>
+        <div className="p-4 sm:p-5">
+          <div className="text-xs font-medium text-[#6B7280] dark:text-[#9CA3AF]">Folders</div>
+          <div className="text-2xl sm:text-[28px] font-semibold font-display tabular-nums mt-1 leading-none">
+            {folderCount}
+          </div>
+        </div>
+        <div className="p-4 sm:p-5">
+          <div className="flex items-center justify-between text-xs font-medium text-[#6B7280] dark:text-[#9CA3AF]">
+            <span>Local storage</span>
+            <span className="font-mono tabular-nums">
+              {usagePct < 0.1 && storageUsed > 0 ? '<0.1%' : `${usagePct.toFixed(1)}%`}
+            </span>
+          </div>
+          <div className="text-base sm:text-lg font-semibold font-mono tabular-nums mt-1.5 leading-none">
             {formatBytes(storageUsed)}
-            <span className="text-xs font-normal text-[#5B6472] dark:text-[#94A3B8] ml-1.5">
+            <span className="text-[11px] font-normal text-[#6B7280] dark:text-[#9CA3AF] ml-1.5">
               / {formatBytes(storageQuota)}
             </span>
           </div>
-          <div className="h-1 bg-[#F1F3F6] dark:bg-[#191F2C] rounded-full overflow-hidden mt-2">
+          <div className="h-1.5 bg-[#F3F4F6] dark:bg-[#232833] rounded-full overflow-hidden mt-2.5">
             <div
-              className="h-full bg-[#1D4ED8] dark:bg-[#3B82F6] transition-all duration-300"
-              style={{ width: `${Math.max(storageUsed > 0 ? 2 : 0, usagePct)}%` }}
+              className="h-full bg-[#DC2626] dark:bg-[#EF4444] rounded-full transition-all duration-300"
+              style={{ width: `${Math.max(storageUsed > 0 ? 3 : 0, usagePct)}%` }}
             />
           </div>
         </div>
       </div>
 
-      {/* Quick Access Tools */}
-      <section className="space-y-3">
+      {/* Quick Tools */}
+      <section className="space-y-3.5">
         <div className="flex items-center justify-between">
-          <h2 className="text-base font-semibold text-[#111827] dark:text-[#F1F5F9]">Quick Tools</h2>
+          <h2 className="text-[17px] font-semibold text-[#111827] dark:text-[#F9FAFB]">Quick Tools</h2>
           <button
             onClick={() => onNavigate('tools')}
-            className="text-xs font-medium text-[#1D4ED8] dark:text-[#3B82F6] hover:underline inline-flex items-center gap-1 whitespace-nowrap"
+            className="text-xs font-semibold text-[#DC2626] dark:text-red-400 hover:underline inline-flex items-center gap-1 whitespace-nowrap"
           >
-            All tools
+            All 25 tools
             <ArrowUpRight className="w-3.5 h-3.5" />
           </button>
         </div>
@@ -181,14 +233,21 @@ export function HomeDashboard({
               <button
                 key={tool.id}
                 onClick={() => (tool.id === 'scan' ? onNavigate('scan') : onOpenTool(tool.id))}
-                className="group text-left p-3.5 bg-white dark:bg-[#121620] border border-[#E4E7EC] dark:border-[#252C3B] hover:border-[#1D4ED8]/50 dark:hover:border-[#3B82F6]/50 rounded-xl transition-all min-h-[88px] flex flex-col justify-between"
+                className="group btn-tactile surface-card surface-card-hover text-left p-4 bg-white dark:bg-[#161920] border border-[#E5E7EB] dark:border-[#262B36] hover:border-[#DC2626]/50 dark:hover:border-red-500/50 rounded-2xl min-h-[104px] flex flex-col justify-between"
               >
-                <Icon className="w-4 h-4 text-[#1D4ED8] dark:text-[#3B82F6]" />
+                <div className="flex items-center justify-between w-full">
+                  <div className="w-9 h-9 rounded-xl bg-red-50 dark:bg-red-950/40 group-hover:bg-[#DC2626] flex items-center justify-center transition-colors">
+                    <Icon className="w-4 h-4 text-[#DC2626] dark:text-red-400 group-hover:text-white transition-colors" />
+                  </div>
+                  <ArrowUpRight className="w-3.5 h-3.5 text-[#9CA3AF] opacity-0 -translate-x-1 group-hover:opacity-100 group-hover:translate-x-0 transition-all" />
+                </div>
                 <div className="mt-3">
-                  <div className="text-sm font-medium text-[#111827] dark:text-[#F1F5F9] truncate">
+                  <div className="text-[13px] font-semibold text-[#111827] dark:text-[#F9FAFB] truncate">
                     {tool.label}
                   </div>
-                  <div className="text-xs text-[#5B6472] dark:text-[#94A3B8] truncate">{tool.desc}</div>
+                  <div className="text-[11px] text-[#6B7280] dark:text-[#9CA3AF] truncate mt-0.5">
+                    {tool.desc}
+                  </div>
                 </div>
               </button>
             );
@@ -196,10 +255,10 @@ export function HomeDashboard({
         </div>
       </section>
 
-      {/* Documents List / Grid */}
+      {/* Document Shelf */}
       <section className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-1 p-1 bg-[#F1F3F6] dark:bg-[#191F2C] rounded-lg w-fit">
+          <div className="flex items-center gap-1 p-1 bg-[#EFEFEF] dark:bg-[#1F2430] rounded-xl w-fit">
             {(
               [
                 { id: 'recent', label: 'Recent' },
@@ -210,28 +269,54 @@ export function HomeDashboard({
               <button
                 key={item.id}
                 onClick={() => setTab(item.id)}
-                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                className={`px-3.5 py-1.5 text-xs font-medium rounded-lg transition-all whitespace-nowrap shrink-0 ${
                   tab === item.id
-                    ? 'bg-white dark:bg-[#121620] text-[#111827] dark:text-[#F1F5F9] shadow-xs'
-                    : 'text-[#5B6472] dark:text-[#94A3B8] hover:text-[#111827] dark:hover:text-[#F1F5F9]'
+                    ? 'bg-white dark:bg-[#161920] text-[#DC2626] dark:text-red-400 shadow-xs'
+                    : 'text-[#4B5563] dark:text-[#9CA3AF] hover:text-[#111827] dark:hover:text-white'
                 }`}
               >
                 {item.label}
               </button>
             ))}
           </div>
-          <button
-            onClick={() => onNavigate('files')}
-            className="text-xs font-medium text-[#5B6472] dark:text-[#94A3B8] hover:text-[#111827] dark:hover:text-[#F1F5F9] inline-flex items-center gap-1 whitespace-nowrap w-fit"
-          >
-            Manage all files
-            <ArrowUpRight className="w-3.5 h-3.5" />
-          </button>
+          <div className="flex items-center gap-3 self-start sm:self-auto">
+            <div className="flex items-center gap-0.5 p-1 bg-[#EFEFEF] dark:bg-[#1F2430] rounded-lg">
+              <button
+                onClick={() => setViewMode('grid')}
+                aria-label="Grid view"
+                className={`p-1.5 rounded-md transition-colors ${
+                  viewMode === 'grid'
+                    ? 'bg-white dark:bg-[#161920] text-[#DC2626] dark:text-red-400 shadow-xs'
+                    : 'text-[#6B7280] dark:text-[#9CA3AF]'
+                }`}
+              >
+                <LayoutGrid className="w-3.5 h-3.5" />
+              </button>
+              <button
+                onClick={() => setViewMode('list')}
+                aria-label="List view"
+                className={`p-1.5 rounded-md transition-colors ${
+                  viewMode === 'list'
+                    ? 'bg-white dark:bg-[#161920] text-[#DC2626] dark:text-red-400 shadow-xs'
+                    : 'text-[#6B7280] dark:text-[#9CA3AF]'
+                }`}
+              >
+                <ListIcon className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <button
+              onClick={() => onNavigate('files')}
+              className="text-xs font-medium text-[#4B5563] dark:text-[#9CA3AF] hover:text-[#DC2626] inline-flex items-center gap-1 whitespace-nowrap"
+            >
+              All files
+              <ArrowUpRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
 
         {visibleDocs.length === 0 ? (
-          <div className="bg-white dark:bg-[#121620] border border-[#E4E7EC] dark:border-[#252C3B] rounded-xl p-10 text-center space-y-3">
-            <FileText className="w-8 h-8 text-[#94A3B8] mx-auto" />
+          <div className="bg-white dark:bg-[#161920] border border-[#E5E7EB] dark:border-[#262B36] rounded-2xl surface-card p-12 text-center space-y-3">
+            <PdfFileIcon className="w-12 h-12 mx-auto" />
             <div>
               <h3 className="text-sm font-semibold">
                 {search
@@ -242,86 +327,156 @@ export function HomeDashboard({
                       ? 'No recently opened PDFs'
                       : 'Your library is empty'}
               </h3>
-              <p className="text-xs text-[#5B6472] dark:text-[#94A3B8] mt-1">
+              <p className="text-xs text-[#6B7280] dark:text-[#9CA3AF] mt-1">
                 {search
                   ? 'Try searching a different filename or title.'
-                  : 'Import a PDF from your device or create a new document to get started.'}
+                  : 'Drag and drop a PDF anywhere, or click Import PDF to get started.'}
               </p>
             </div>
             {!search && tab === 'recent' && (
               <button
                 onClick={onImportClick}
-                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium bg-[#1D4ED8] hover:bg-[#1E40AF] text-white rounded-lg"
+                className="btn-tactile inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-lg"
               >
                 <Upload className="w-3.5 h-3.5" />
                 Import PDF
               </button>
             )}
           </div>
-        ) : (
+        ) : viewMode === 'grid' ? (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {visibleDocs.map((doc) => {
+              const progressPct =
+                doc.pageCount > 1 && doc.lastPage > 1
+                  ? Math.min(100, Math.round((doc.lastPage / doc.pageCount) * 100))
+                  : 0;
+              return (
+                <article
+                  key={doc.id}
+                  onClick={() => onOpenDocument(doc)}
+                  className="group cursor-pointer bg-white dark:bg-[#161920] border border-[#E5E7EB] dark:border-[#262B36] hover:border-[#DC2626]/50 dark:hover:border-red-500/50 rounded-2xl overflow-hidden surface-card surface-card-hover flex flex-col"
+                >
+                  <div className="relative h-44 bg-[#F7F7F8] dark:bg-[#1D212B] border-b border-[#E5E7EB] dark:border-[#262B36] flex items-center justify-center p-4 overflow-hidden">
+                    {doc.thumbnailDataUrl ? (
+                      <div className="relative h-full flex items-center justify-center">
+                        {doc.pageCount > 1 && (
+                          <div
+                            aria-hidden="true"
+                            className="absolute inset-0 bg-white dark:bg-slate-200 rounded-[3px] rotate-2 translate-x-1.5 translate-y-0.5 border border-black/8"
+                          />
+                        )}
+                        <img
+                          src={doc.thumbnailDataUrl}
+                          alt={doc.title}
+                          className="relative h-full w-auto max-w-[92%] object-contain rounded-[3px] bg-white paper-stack-frame transition-transform duration-200 group-hover:scale-[1.03]"
+                        />
+                      </div>
+                    ) : (
+                      <PdfFileIcon className="w-14 h-14" />
+                    )}
+
+                    {/* Reading progress bar tucked along bottom edge */}
+                    {progressPct > 0 && (
+                      <div className="absolute inset-x-0 bottom-0 h-[3px] bg-black/5 dark:bg-white/10">
+                        <div
+                          className="h-full bg-[#DC2626] dark:bg-[#EF4444]"
+                          style={{ width: `${progressPct}%` }}
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="p-4 flex-1 flex flex-col justify-between gap-3">
+                    <div className="flex items-start gap-2.5">
+                      <PdfFileIcon className="w-7 h-7 shrink-0 mt-0.5" />
+                      <div className="min-w-0 flex-1">
+                        <h3 className="text-[14px] font-semibold text-[#111827] dark:text-[#F9FAFB] truncate">
+                          {doc.title}
+                        </h3>
+                        <div className="flex items-center gap-1.5 text-xs text-[#6B7280] dark:text-[#9CA3AF] mt-0.5 tabular-nums truncate">
+                          <span>
+                            {doc.pageCount || '—'} {doc.pageCount === 1 ? 'page' : 'pages'}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-mono">{formatBytes(doc.sizeBytes)}</span>
+                          <span aria-hidden="true">·</span>
+                          <span className="inline-flex items-center gap-1">
+                            <Clock className="w-3 h-3" />
+                            {formatRelativeDate(tab === 'opened' ? doc.lastOpenedAt : doc.updatedAt)}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between pt-2.5 border-t border-[#F3F4F6] dark:border-[#212632]">
+                      <span className="text-[11px] font-medium text-[#6B7280] dark:text-[#9CA3AF] tabular-nums">
+                        {doc.lastPage > 1 ? `Page ${doc.lastPage} of ${doc.pageCount}` : 'Ready to read'}
+                      </span>
+                      <div className="flex items-center gap-0.5" onClick={(e) => e.stopPropagation()}>
+                        <button
+                          onClick={() => onAskAi(doc)}
+                          title="Ask AI Assistant"
+                          aria-label={`Ask AI about ${doc.title}`}
+                          className="min-w-[32px] min-h-[32px] flex items-center justify-center rounded-lg text-[#6B7280] dark:text-[#9CA3AF] hover:text-[#DC2626] hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors"
+                        >
+                          <Sparkles className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          onClick={() => onToggleStar(doc)}
+                          title={doc.starred ? 'Remove star' : 'Star document'}
+                          aria-label={doc.starred ? 'Remove star' : 'Star document'}
+                          className={`min-w-[32px] min-h-[32px] flex items-center justify-center rounded-lg hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors ${
+                            doc.starred
+                              ? 'text-amber-500'
+                              : 'text-[#6B7280] dark:text-[#9CA3AF] hover:text-amber-500'
+                          }`}
+                        >
+                          <Star className="w-3.5 h-3.5" fill={doc.starred ? 'currentColor' : 'none'} />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="bg-white dark:bg-[#161920] border border-[#E5E7EB] dark:border-[#262B36] rounded-2xl surface-card divide-y divide-[#F3F4F6] dark:divide-[#212632] overflow-hidden">
             {visibleDocs.map((doc) => (
-              <article
+              <div
                 key={doc.id}
                 onClick={() => onOpenDocument(doc)}
-                className="group cursor-pointer bg-white dark:bg-[#121620] border border-[#E4E7EC] dark:border-[#252C3B] hover:border-[#1D4ED8]/45 dark:hover:border-[#3B82F6]/45 rounded-xl overflow-hidden transition-all flex flex-col"
+                className="flex items-center justify-between gap-4 px-4 py-3.5 cursor-pointer hover:bg-red-50/40 dark:hover:bg-red-950/15 transition-colors"
               >
-                <div className="relative h-36 bg-[#F1F3F6] dark:bg-[#191F2C] border-b border-[#E4E7EC] dark:border-[#252C3B] flex items-center justify-center overflow-hidden">
-                  {doc.thumbnailDataUrl ? (
-                    <img
-                      src={doc.thumbnailDataUrl}
-                      alt={doc.title}
-                      className="h-full w-auto max-w-[85%] object-contain shadow-xs transition-transform duration-200 group-hover:scale-[1.03]"
-                    />
-                  ) : (
-                    <FileText className="w-10 h-10 text-[#94A3B8]" />
-                  )}
-                </div>
-                <div className="p-4 flex-1 flex flex-col justify-between gap-3">
-                  <div>
-                    <h3 className="text-sm font-semibold text-[#111827] dark:text-[#F1F5F9] truncate">
-                      {doc.title}
-                    </h3>
-                    <div className="flex items-center gap-1.5 text-xs text-[#5B6472] dark:text-[#94A3B8] mt-1 tabular-nums truncate">
-                      <span>{doc.pageCount || '—'} {doc.pageCount === 1 ? 'page' : 'pages'}</span>
-                      <span aria-hidden="true">·</span>
-                      <span className="font-mono">{formatBytes(doc.sizeBytes)}</span>
-                      <span aria-hidden="true">·</span>
-                      <span className="inline-flex items-center gap-1">
-                        <Clock className="w-3 h-3" />
-                        {formatRelativeDate(tab === 'opened' ? doc.lastOpenedAt : doc.updatedAt)}
-                      </span>
-                    </div>
-                  </div>
-                  <div className="flex items-center justify-between pt-2 border-t border-[#F1F3F6] dark:border-[#191F2C]">
-                    <span className="text-xs text-[#5B6472] dark:text-[#94A3B8] tabular-nums">
-                      {doc.lastPage > 1 ? `Page ${doc.lastPage} saved` : 'Ready to read'}
-                    </span>
-                    <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
-                      <button
-                        onClick={() => onAskAi(doc)}
-                        title="Ask AI Assistant"
-                        aria-label={`Ask AI about ${doc.title}`}
-                        className="min-w-[32px] min-h-[32px] flex items-center justify-center rounded-md text-[#5B6472] dark:text-[#94A3B8] hover:text-[#1D4ED8] hover:bg-[#F1F3F6] dark:hover:bg-[#191F2C] transition-colors"
-                      >
-                        <Sparkles className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        onClick={() => onToggleStar(doc)}
-                        title={doc.starred ? 'Remove star' : 'Star document'}
-                        aria-label={doc.starred ? 'Remove star' : 'Star document'}
-                        className={`min-w-[32px] min-h-[32px] flex items-center justify-center rounded-md hover:bg-[#F1F3F6] dark:hover:bg-[#191F2C] transition-colors ${
-                          doc.starred
-                            ? 'text-amber-500'
-                            : 'text-[#5B6472] dark:text-[#94A3B8] hover:text-amber-500'
-                        }`}
-                      >
-                        <Star className="w-3.5 h-3.5" fill={doc.starred ? 'currentColor' : 'none'} />
-                      </button>
+                <div className="flex items-center gap-3 min-w-0">
+                  <PdfFileIcon className="w-8 h-8 shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold truncate">{doc.title}</div>
+                    <div className="text-xs text-[#6B7280] dark:text-[#9CA3AF] tabular-nums truncate mt-0.5">
+                      {doc.pageCount || '—'} pages · {formatBytes(doc.sizeBytes)} ·{' '}
+                      {formatRelativeDate(tab === 'opened' ? doc.lastOpenedAt : doc.updatedAt)}
                     </div>
                   </div>
                 </div>
-              </article>
+                <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
+                  <button
+                    onClick={() => onAskAi(doc)}
+                    className="p-2 rounded-lg text-[#6B7280] hover:text-[#DC2626] hover:bg-red-50 dark:hover:bg-red-950/30"
+                    aria-label="Ask AI"
+                  >
+                    <Sparkles className="w-4 h-4" />
+                  </button>
+                  <button
+                    onClick={() => onToggleStar(doc)}
+                    className={`p-2 rounded-lg hover:bg-red-50 dark:hover:bg-red-950/30 ${
+                      doc.starred ? 'text-amber-500' : 'text-[#6B7280]'
+                    }`}
+                    aria-label="Star"
+                  >
+                    <Star className="w-4 h-4" fill={doc.starred ? 'currentColor' : 'none'} />
+                  </button>
+                </div>
+              </div>
             ))}
           </div>
         )}
