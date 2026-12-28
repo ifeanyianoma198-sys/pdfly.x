@@ -326,13 +326,13 @@ function warpAndRotate(
  * so shadows and uneven desk lighting can be divided out cleanly!
  */
 function buildShadowMap(canvas: HTMLCanvasElement): Uint8ClampedArray {
-  const bw = Math.max(16, Math.round(canvas.width / 28));
-  const bh = Math.max(16, Math.round(canvas.height / 28));
+  const bw = Math.max(20, Math.round(canvas.width / 24));
+  const bh = Math.max(20, Math.round(canvas.height / 24));
   const small = document.createElement('canvas');
   small.width = bw;
   small.height = bh;
   const sctx = small.getContext('2d')!;
-  sctx.filter = 'blur(4px)';
+  sctx.filter = 'blur(5px)';
   sctx.drawImage(canvas, 0, 0, bw, bh);
 
   const up = document.createElement('canvas');
@@ -350,7 +350,8 @@ export async function processScanPage(
   rotationDeg: number,
   filter: ScanFilterMode,
   brightness = 0, // -50..50
-  contrast = 0 // -50..50
+  contrast = 0, // -50..50
+  quality = 0.88
 ): Promise<{ dataUrl: string; width: number; height: number }> {
   const img = await loadHtmlImage(originalUrl);
   const canvas = warpAndRotate(img, corners, rotationDeg);
@@ -374,8 +375,9 @@ export async function processScanPage(
       let b = d[i + 2];
 
       if (bg) {
-        const bgLum = Math.max(88, 0.299 * bg[i] + 0.587 * bg[i + 1] + 0.114 * bg[i + 2]);
-        const gain = Math.min(2.2, 244 / bgLum);
+        const bgLum = Math.max(76, 0.299 * bg[i] + 0.587 * bg[i + 1] + 0.114 * bg[i + 2]);
+        const targetPaper = filter === 'bw' ? 250 : 244;
+        const gain = Math.min(2.6, targetPaper / bgLum);
         r = clampByte(r * gain);
         g = clampByte(g * gain);
         b = clampByte(b * gain);
@@ -383,14 +385,27 @@ export async function processScanPage(
 
       if (filter === 'grayscale') {
         const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-        const v = clampByte((lum - 128) * 1.12 + 132);
+        const v = clampByte((lum - 128) * 1.15 + 134);
         r = v;
         g = v;
         b = v;
       } else if (filter === 'bw') {
+        // Use darkest channel slightly weighted so blue/red pen ink stays crisp against white paper
         const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-        // High-contrast crisp document binarization (pure white paper, razor-dark text)
-        const v = lum > 172 ? 255 : lum < 108 ? 10 : Math.round(((lum - 108) / 64) * 245 + 10);
+        const inkMin = Math.min(r, g, b);
+        const combined = lum * 0.65 + inkMin * 0.35;
+        // Pure white paper above 192, jet-black crisp ink below 138, smooth anti-aliased stroke edges in between
+        let v: number;
+        if (combined >= 192) {
+          v = 255;
+        } else if (combined <= 138) {
+          v = 0;
+        } else {
+          const t = (combined - 138) / (192 - 138);
+          // Slight S-curve keeps faint handwriting dark while suppressing light paper speckles
+          const s = t * t * (3 - 2 * t);
+          v = Math.round(s * 255);
+        }
         r = v;
         g = v;
         b = v;
@@ -424,7 +439,7 @@ export async function processScanPage(
   }
 
   return {
-    dataUrl: canvas.toDataURL('image/jpeg', 0.88),
+    dataUrl: canvas.toDataURL('image/jpeg', quality),
     width: canvas.width,
     height: canvas.height,
   };

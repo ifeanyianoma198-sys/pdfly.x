@@ -168,6 +168,158 @@ export async function extractCombinedTextForAI(bytes: Uint8Array, maxPages = 80)
     .slice(0, 160000);
 }
 
+export interface PdfAiPageImage {
+  dataUrl: string;
+  mimeType: 'image/jpeg';
+  name: string;
+  pageNumber: number;
+}
+
+export interface PdfAiContext {
+  text: string;
+  pageCount: number;
+  scannedPages: number[];
+  pageImages: PdfAiPageImage[];
+  hasSelectableText: boolean;
+}
+
+/**
+ * Extracts selectable text from a PDF and automatically renders scanned / image-based
+ * pages (with little or no selectable text) to optimized JPEG images so the multimodal
+ * AI assistant can read printed text, handwriting, tables, formulas, and diagrams directly.
+ */
+export async function extractPdfContextForAI(
+  bytes: Uint8Array,
+  options?: {
+    maxTextPages?: number;
+    maxVisualPages?: number;
+    onProgress?: (status: string) => void;
+  }
+): Promise<PdfAiContext> {
+  const maxTextPages = options?.maxTextPages ?? 80;
+  const maxVisualPages = options?.maxVisualPages ?? 6;
+  const onProgress = options?.onProgress;
+
+  const doc = await loadPdfJsDoc(bytes);
+  try {
+    const totalPages = doc.numPages;
+    const textLimit = Math.min(totalPages, maxTextPages);
+    const extracted: Array<{ page: number; text: string; isScanned: boolean }> = [];
+
+    onProgress?.('Reading PDF...');
+    for (let i = 1; i <= textLimit; i++) {
+      const page = await doc.getPage(i);
+      const content = await page.getTextContent();
+      const rowMap = new Map<number, Array<{ x: number; str: string }>>();
+
+      for (const item of content.items) {
+        if (!('str' in item)) continue;
+        const textItem = item as { str: string; transform: number[] };
+        const str = textItem.str;
+        if (!str.trim()) continue;
+        const yBucket = Math.round(textItem.transform[5] / 4) * 4;
+        const arr = rowMap.get(yBucket) || [];
+        arr.push({ x: textItem.transform[4], str });
+        rowMap.set(yBucket, arr);
+      }
+
+      const sortedRows = Array.from(rowMap.entries())
+        .sort((a, b) => b[0] - a[0])
+        .map(([, items]) =>
+          items
+            .sort((a, b) => a.x - b.x)
+            .map((it) => it.str)
+            .join(' ')
+            .replace(/\s+/g, ' ')
+            .trim()
+        )
+        .filter(Boolean);
+
+      const pageText = sortedRows.join('\n').trim();
+      // Pages with fewer than 50 non-whitespace characters (e.g. blank text layer,
+      // scanner watermark only, or diagram/formula sheets) are read visually via Vision
+      const compactLen = pageText.replace(/\s+/g, '').length;
+      const isScanned = compactLen < 50;
+      extracted.push({ page: i, text: pageText, isScanned });
+    }
+
+    const scannedPages = extracted.filter((p) => p.isScanned).map((p) => p.page);
+    const hasSelectableText = extracted.some((p) => !p.isScanned);
+    const pagesToRender = scannedPages.slice(0, maxVisualPages);
+    const pageImages: PdfAiPageImage[] = [];
+
+    if (pagesToRender.length > 0) {
+      // Scale dimensions and quality adaptively so multi-page payloads stay well under Vercel's 4.5 MB limit
+      const maxDim =
+        pagesToRender.length <= 2 ? 1500 : pagesToRender.length <= 4 ? 1280 : 1100;
+      const quality =
+        pagesToRender.length <= 2 ? 0.82 : pagesToRender.length <= 4 ? 0.74 : 0.66;
+      const maxTotalBase64Chars = 2_800_000;
+      let usedBase64Chars = 0;
+
+      for (let idx = 0; idx < pagesToRender.length; idx++) {
+        const pageNum = pagesToRender[idx];
+        onProgress?.(`Reading scanned page ${idx + 1}/${pagesToRender.length}...`);
+        const page = await doc.getPage(pageNum);
+        const baseViewport = page.getViewport({ scale: 1 });
+        const maxSide = Math.max(baseViewport.width, baseViewport.height, 1);
+        const scale = Math.min(2.4, maxDim / maxSide);
+        const viewport = page.getViewport({ scale });
+
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.floor(viewport.width));
+        canvas.height = Math.max(1, Math.floor(viewport.height));
+        const ctx = canvas.getContext('2d');
+        if (!ctx) continue;
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        await page.render({ canvasContext: ctx, viewport, canvas }).promise;
+
+        let dataUrl = canvas.toDataURL('image/jpeg', quality);
+        if (usedBase64Chars + dataUrl.length > maxTotalBase64Chars && quality > 0.52) {
+          dataUrl = canvas.toDataURL('image/jpeg', 0.52);
+        }
+        if (usedBase64Chars + dataUrl.length > maxTotalBase64Chars) {
+          break;
+        }
+        usedBase64Chars += dataUrl.length;
+        pageImages.push({
+          dataUrl,
+          mimeType: 'image/jpeg',
+          name: `Page ${pageNum}`,
+          pageNumber: pageNum,
+        });
+      }
+    }
+
+    const renderedPageSet = new Set(pageImages.map((img) => img.pageNumber));
+    const combinedText = extracted
+      .map((p) => {
+        if (p.isScanned && renderedPageSet.has(p.page)) {
+          const hint = p.text ? `\nPartial text layer: ${p.text}` : '';
+          return `[Page ${p.page}]\n(Scanned/image page attached visually as an image — read all printed or handwritten text, equations, tables, and diagrams directly from the attached page image.)${hint}`;
+        }
+        if (p.isScanned) {
+          return `[Page ${p.page}]\n(Scanned page beyond the ${pageImages.length} visual page image(s) attached. If needed, mention that only the first ${pageImages.length} scanned pages were analyzed visually.)`;
+        }
+        return `[Page ${p.page}]\n${p.text}`;
+      })
+      .join('\n\n')
+      .slice(0, 160000);
+
+    return {
+      text: combinedText,
+      pageCount: totalPages,
+      scannedPages,
+      pageImages,
+      hasSelectableText,
+    };
+  } finally {
+    await destroyPdfDoc(doc);
+  }
+}
+
 export async function searchInsidePdf(
   pdfDoc: pdfjsLib.PDFDocumentProxy,
   query: string

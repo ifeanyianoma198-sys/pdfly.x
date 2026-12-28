@@ -12,7 +12,7 @@ import {
   ScanLine,
   Scissors,
   Search,
-  Sparkles,
+  Brain,
   Sun,
   Upload,
   Wrench,
@@ -136,7 +136,7 @@ export function CommandPalette({
 
     const navItems: CommandItem[] = [
       { id: 'n-tools', group: 'Navigation', title: 'Open all PDF tools', icon: Wrench, run: () => onNavigate('tools') },
-      { id: 'n-ai', group: 'Navigation', title: 'Open AI Assistant', icon: Sparkles, run: () => onNavigate('ai') },
+      { id: 'n-ai', group: 'Navigation', title: 'Open AI Assistant', icon: Brain, run: () => onNavigate('ai') },
       { id: 'n-files', group: 'Navigation', title: 'Open File Manager', icon: FolderOpen, run: () => onNavigate('files') },
     ];
 

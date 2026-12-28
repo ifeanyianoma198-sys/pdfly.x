@@ -95,9 +95,10 @@ export function SignatureModal({ open, onClose, onConfirm }: SignatureModalProps
     onClose();
   };
 
-  const handleUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const uploadRef = useRef<HTMLInputElement | null>(null);
+
+  const loadSignatureFile = (file: File) => {
+    if (!file.type.startsWith('image/') && !/\.(png|jpg|jpeg|webp|gif)$/i.test(file.name)) return;
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === 'string') {
@@ -106,6 +107,13 @@ export function SignatureModal({ open, onClose, onConfirm }: SignatureModalProps
       }
     };
     reader.readAsDataURL(file);
+  };
+
+  const handleUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    loadSignatureFile(file);
   };
 
   return (
@@ -235,12 +243,38 @@ export function SignatureModal({ open, onClose, onConfirm }: SignatureModalProps
         )}
 
         {tab === 'upload' && (
-          <label className="flex flex-col items-center justify-center h-40 border border-dashed border-[#CBD5E1] dark:border-[#334155] rounded-lg cursor-pointer hover:bg-[#F8F9FB] dark:hover:bg-[#191F2C] transition-colors">
-            <Upload className="w-6 h-6 text-[#5B6472] mb-2" />
-            <span className="text-sm font-medium">Upload signature image</span>
-            <span className="text-xs text-[#5B6472] dark:text-[#94A3B8] mt-1">PNG or JPG recommended</span>
-            <input type="file" accept="image/*" onChange={handleUpload} className="hidden" />
-          </label>
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              const file = e.dataTransfer.files?.[0];
+              if (file) loadSignatureFile(file);
+            }}
+            className="flex flex-col items-center justify-center h-40 border border-dashed border-[#CBD5E1] dark:border-[#334155] rounded-lg hover:bg-[#F8F9FB] dark:hover:bg-[#191F2C] transition-colors"
+          >
+            <button
+              type="button"
+              onClick={() => uploadRef.current?.click()}
+              className="w-full h-full flex flex-col items-center justify-center cursor-pointer"
+            >
+              <Upload className="w-6 h-6 text-[#DC2626] mb-2" />
+              <span className="text-sm font-medium">Upload signature image</span>
+              <span className="text-xs text-[#5B6472] dark:text-[#94A3B8] mt-1">PNG or JPG recommended</span>
+            </button>
+            <input
+              ref={uploadRef}
+              type="file"
+              accept="image/*"
+              onChange={handleUpload}
+              className="sr-only"
+              tabIndex={-1}
+              aria-hidden="true"
+            />
+          </div>
         )}
       </div>
     </div>

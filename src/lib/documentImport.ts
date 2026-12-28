@@ -2,7 +2,7 @@ import { convertExcelToPdf, convertPptToPdf, convertWordToPdf } from './pdfConve
 import { createPdfFromText, imagesToPdfBytes } from './pdfTools';
 
 export const IMPORT_ACCEPT_ATTRIBUTE =
-  '.pdf,.docx,.doc,.xlsx,.xls,.csv,.pptx,.ppt,.txt,.md,.jpg,.jpeg,.png,.webp,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.openxmlformats-officedocument.presentationml.presentation,text/plain,text/csv,image/jpeg,image/png,image/webp';
+  '.pdf,.docx,.doc,.xlsx,.xls,.csv,.pptx,.ppt,.txt,.md,.jpg,.jpeg,.png,.webp,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/msword,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.ms-powerpoint,text/plain,text/markdown,text/csv,image/jpeg,image/png,image/webp';
 
 const SUPPORTED_EXT_RE = /\.(pdf|docx|doc|xlsx|xls|csv|pptx|ppt|txt|md|jpg|jpeg|png|webp)$/i;
 const IGNORED_PATH_RE = /(^|\/)(__MACOSX|\.DS_Store|Thumbs\.db|desktop\.ini|\.~lock\.)/i;

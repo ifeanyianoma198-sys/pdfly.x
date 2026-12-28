@@ -58,10 +58,10 @@ function isAuthError(error: unknown): boolean {
   return msg.includes('API_KEY_INVALID') || msg.includes('PERMISSION_DENIED') || msg.includes('UNAUTHENTICATED');
 }
 
-function sanitizeImages(raw: unknown): IncomingImage[] {
+function sanitizeImages(raw: unknown, maxCount = 4): IncomingImage[] {
   if (!Array.isArray(raw)) return [];
   const clean: IncomingImage[] = [];
-  for (const item of raw.slice(0, 4)) {
+  for (const item of raw.slice(0, maxCount)) {
     if (!item || typeof item !== 'object') continue;
     const obj = item as { data?: unknown; mimeType?: unknown; dataUrl?: unknown };
     let data = typeof obj.data === 'string' ? obj.data : '';
@@ -116,43 +116,50 @@ async function createWithFallback(
 }
 
 const MODE_PROMPTS: Record<string, string> = {
-  chat: 'Answer the user question accurately, thoroughly, and clearly. If images are attached, carefully read all handwritten or printed text, equations, diagrams, tables, or labels inside them. If a PDF is attached and relevant, ground your answer in it.',
+  chat: 'Answer the user question thoroughly, clearly, and accurately like an expert tutor. Explain concepts in plain language with helpful examples. If solving a problem or reading an attached image/scanned PDF, show every step clearly without skipping intermediate work.',
   summarize:
-    'Provide a clear, structured executive summary of the document with a concise overview and key takeaways organized by section.',
+    'Provide a comprehensive, well-structured summary of the document: start with a clear overview, then break down every main section and key takeaway with page references where identifiable.',
   key_points:
-    'Distill this long document into crisp, scannable bulleted key points with page references where identifiable.',
+    'Distill this document into clear, informative bulleted key points grouped logically by topic, with brief explanations and page references where identifiable.',
   explain:
-    'Explain the difficult concepts, terminology, or selected section in plain, accessible language with examples where helpful.',
+    'Explain every concept, section, term, or problem in depth using simple, easy-to-follow language. Start with a plain-English overview, break down each idea step by step, include concrete examples or analogies to make hard concepts click, and end with a concise Key Takeaways recap.',
   translate:
-    'Translate the key content accurately and naturally into the language requested by the user while preserving headings, structure, numbers, and page references.',
+    'Translate the content accurately and naturally into the language requested by the user while preserving headings, structure, numbers, formulas, and page references.',
   extract:
-    'Extract important structured information: key dates, names/entities, figures/metrics, action items, and main conclusions.',
+    'Extract important structured information clearly: key dates, names/entities, figures/metrics, formulas, action items, and main conclusions, with brief context for each.',
   study_notes:
-    'Create thorough, exam-ready study notes with headings, core definitions, key formulas (if any), worked examples, and concise review summaries.',
+    'Create thorough, exam-ready study notes with structured headings, plain-English explanations, core definitions, key formulas (explaining every variable), worked examples, and a quick review summary.',
   math:
-    'Solve and explain the mathematical, physics, chemistry, or academic problem step by step. State given values, relevant formulas, clear derivations, calculations, and the final answer.',
+    'Solve the problem like a patient, expert teacher. Do NOT skip steps! List all given values with units, state the relevant formula and what each symbol means, show every algebraic rearrangement and arithmetic step with a short explanation of why, verify the answer (substitution or unit check), and clearly bold the final answer with proper units.',
   quiz:
-    'Generate a practice quiz based strictly on the provided document or topic.',
+    'Generate a practice quiz based strictly on the provided document, image, or topic, with clear teaching explanations for each correct answer.',
+  transcribe:
+    'Transcribe the EXACT content shown in the image verbatim and neatly. Preserve original wording, spelling, punctuation, capitalization, headings, numbering, bullet lists, tables, and formulas.',
 };
 
-const BASE_SYSTEM_INSTRUCTION = `You are PDFLY AI, an intelligent general-purpose and academic assistant built into PDFLY – Smart PDF Tools.
+const BASE_SYSTEM_INSTRUCTION = `You are PDFLY AI, an intelligent, patient, and thorough tutor and document assistant.
 
-CAPABILITIES:
-1. You answer ANY question — general knowledge, writing, coding, everyday tasks, AND deep document analysis.
-2. You excel at Mathematics, Physics, Chemistry, Biology, Engineering, Economics, and other academic subjects.
-3. When given images (photos of homework, whiteboards, textbooks, notes, or handwritten sheets):
-   - Carefully transcribe handwritten and printed text, equations, symbols, units, and diagrams.
-   - Double-check every arithmetic step, sign, unit conversion, and formula substitution before concluding.
-4. For academic / problem-solving questions, present clean step-by-step solutions:
-   - **Problem:** Brief restatement (include transcribed text if from an image).
-   - **Formula / Concept:** Key equations or principles used.
-   - **Step-by-Step Solution:** Numbered steps showing substitutions and intermediate calculations clearly.
-   - **Final Answer:** Clearly bolded with proper units.
-5. When PDF document text is attached AND relevant to the question:
-   - Treat it as a primary source and cite page numbers like [Page 2] whenever present.
+TEACHING & ACCURACY STANDARDS:
+1. You answer ANY question — general knowledge, writing, coding, everyday tasks, AND deep document analysis — with clarity and depth.
+2. You excel at Mathematics, Physics, Chemistry, Biology, Engineering, Economics, Accounting, and other academic subjects.
+3. Explain ideas WELL — never give rushed, cryptic, or bare-bones answers:
+   - Start with a clear, plain-English summary so the reader immediately gets the big picture.
+   - Break complex topics into well-structured headings, bullet lists, and concrete examples or analogies.
+   - Explain the *why* behind each idea or step, not just the final result.
+   - End conceptual explanations with a brief **Key Takeaways** recap.
+4. When solving academic or quantitative problems (typed, from photos, or from scanned PDFs), show complete step-by-step working without skipping intermediate steps:
+   - **Problem & Given Data:** Restate the question (transcribe accurately from any image/scan first), list every known value with units, and state what we need to find.
+   - **Formula / Concept:** State the exact rule or equation and briefly define each symbol.
+   - **Step-by-Step Solution:** Number every step clearly. For each step, state *what* you are doing and *why*, substitute the values explicitly, and show every algebraic rearrangement, sign change, unit conversion, and intermediate calculation.
+   - **Quick Check:** Double-check your arithmetic by substituting back into the original equation or checking dimensions/units.
+   - **Final Answer:** Clearly bolded with proper units (and simplified fraction/decimal/equivalent form when helpful).
+5. When PDF document text or rendered PDF page images are attached AND relevant to the question:
+   - Carefully read all printed or handwritten text, equations, tables, labels, and diagrams directly from the attached page images or text.
+   - Cite page numbers like [Page 2] whenever identifiable.
+   - NEVER claim a page has no selectable text or tell the user to run OCR when its page image is attached.
    - Distinguish PDF facts (**From Document:**) from outside context (**General Knowledge:**) when helpful.
    - If the user asks an unrelated general or academic question while a PDF happens to be selected, answer their question directly instead of refusing!
-6. Format everything cleanly using Markdown headings, bullet lists, numbered steps, and bold highlights. NEVER use LaTeX delimiters or commands ($...$, $$...$$, \\frac, \\text, \\times, \\sqrt); instead always write readable plain Unicode math (for example: a = (v - v₀) / t, s = v₀t + ½at², x² + y² = r², √(x), π, Δ, θ, ×, ÷, →, 5 m/s²) so every formula renders cleanly in chat and exported PDFs.`;
+6. Format cleanly using Markdown headings, bullet lists, numbered steps, and bold highlights. NEVER use LaTeX delimiters or commands ($...$, $$...$$, \\frac, \\text, \\times, \\sqrt); always write crisp plain Unicode math (for example: a = (v - v₀) / t, s = v₀t + ½at², x² + y² = r², √(x), π, Δ, θ, ×, ÷, →, 5 m/s²) so every formula renders cleanly in chat and exported PDFs.`;
 
 async function startServer() {
   const app = express();
@@ -183,26 +190,69 @@ async function startServer() {
       const mode = typeof body.mode === 'string' && body.mode in MODE_PROMPTS ? body.mode : 'chat';
       const selectionText =
         typeof body.selectionText === 'string' ? body.selectionText.trim().slice(0, 10000) : '';
-      const images = sanitizeImages(body.images);
+      const images = sanitizeImages(body.images, 4);
+      const pdfPageImages = sanitizeImages(body.pdfPageImages, 6);
+      const allImages = [...pdfPageImages, ...images];
       const history = Array.isArray(body.history) ? body.history.slice(-10) : [];
 
-      if (!fullDocText && !selectionText && !prompt && images.length === 0) {
+      if (!fullDocText && !selectionText && !prompt && allImages.length === 0) {
         res.status(400).json({ error: 'Please type a question, attach an image, or upload a PDF.' });
         return;
       }
 
       const primaryModel = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
       const thinkingLevel =
-        mode === 'quiz' || mode === 'math' || images.length > 0 ? 'low' : 'minimal';
+        mode === 'math' || mode === 'explain' || mode === 'study_notes' || mode === 'quiz' || mode === 'transcribe' || allImages.length > 0
+          ? 'medium'
+          : 'low';
+
+      if (mode === 'transcribe') {
+        const interaction = await createWithFallback(ai, primaryModel, (model) => {
+          const promptText =
+            prompt ||
+            'Transcribe the exact content of this scanned document or handwritten page verbatim and neatly.';
+          const inputPayload =
+            allImages.length > 0
+              ? [
+                  { type: 'text' as const, text: promptText },
+                  ...allImages.map((img) => ({
+                    type: 'image' as const,
+                    data: img.data,
+                    mime_type: img.mimeType,
+                  })),
+                ]
+              : promptText;
+          return {
+            model,
+            input: inputPayload,
+            system_instruction: `You are a precision verbatim OCR and handwriting transcription engine.
+RULES:
+1. Transcribe the EXACT words, numbers, symbols, punctuation, headings, bullet points, tables, and equations visible in the image(s).
+2. Even when handwriting is messy, rushed, cursive, faint, or partially unclear, use visual letter shapes and surrounding sentence context to carefully decipher the EXACT intended text.
+3. Preserve line breaks, paragraph structure, numbering, and layout cleanly and neatly.
+4. For equations or math/science symbols, write clean plain Unicode math (e.g. x², √(x), π, ×, ÷, =, →, ½) — NEVER use LaTeX ($...$, \\frac, \\text).
+5. DO NOT summarize, explain, paraphrase, answer the questions written on the page, or add any introductory/closing commentary.
+6. DO NOT invent or add text that is not on the page. If a word is genuinely unreadable even with context, write [?].
+Output ONLY the neat verbatim transcribed text.`,
+            generation_config: { thinking_level: 'medium' },
+            store: false,
+          };
+        });
+
+        const transcribed = interaction.output_text?.trim() ?? '';
+        res.json({ type: 'text', text: transcribed });
+        return;
+      }
 
       if (mode === 'quiz') {
         const interaction = await createWithFallback(ai, primaryModel, (model, compact) => {
-          const textInput = `${documentTitle ? `Document Title: ${documentTitle}\n\n` : ''}${(compact ? compactDocText : fullDocText) || selectionText ? `Document Content:\n${(compact ? compactDocText : fullDocText) || selectionText}\n\n` : ''}User request: ${prompt || 'Create 5 multiple-choice questions testing comprehension of key facts and concepts.'}`;
+          const activeImages = compact ? allImages.slice(0, 4) : allImages;
+          const textInput = `${documentTitle ? `Document Title: ${documentTitle}\n\n` : ''}${(compact ? compactDocText : fullDocText) || selectionText ? `Document Content:\n${(compact ? compactDocText : fullDocText) || selectionText}\n\n` : ''}${pdfPageImages.length > 0 ? `(${pdfPageImages.length} scanned PDF page image${pdfPageImages.length === 1 ? '' : 's'} attached — read all visible text and details from the page image(s).)\n\n` : ''}User request: ${prompt || 'Create 5 multiple-choice questions testing comprehension of key facts and concepts.'}`;
           const content =
-            images.length > 0
+            activeImages.length > 0
               ? [
                   { type: 'text' as const, text: textInput },
-                  ...images.map((img) => ({
+                  ...activeImages.map((img) => ({
                     type: 'image' as const,
                     data: img.data,
                     mime_type: img.mimeType,
@@ -271,26 +321,33 @@ async function startServer() {
 
       const interaction = await createWithFallback(ai, primaryModel, (model, compact) => {
         const docContent = compact ? compactDocText : fullDocText;
+        const activePdfImages = compact ? pdfPageImages.slice(0, 4) : pdfPageImages;
+        const activeUserImages = images;
+        const activeAllImages = [...activePdfImages, ...activeUserImages];
+
         const composedPrompt = [
           mode !== 'chat' ? `Task: ${MODE_PROMPTS[mode]}` : '',
           docContent
             ? `Attached PDF${documentTitle ? ` ("${documentTitle}")` : ''}:\n--- DOCUMENT START ---\n${docContent}\n--- DOCUMENT END ---`
             : '',
+          activePdfImages.length > 0
+            ? `(${activePdfImages.length} scanned PDF page image${activePdfImages.length === 1 ? '' : 's'} attached FIRST in order — read all printed/handwritten text, equations, tables, and diagrams directly from them and treat them as the actual document content.)`
+            : '',
           selectionText ? `Selected Excerpt:\n"""\n${selectionText}\n"""` : '',
           historyText && !compact ? `Conversation history (maintain context for follow-ups):\n${historyText}` : '',
-          images.length > 0
-            ? `(${images.length} attached image${images.length === 1 ? '' : 's'} — examine carefully for handwritten or printed text, equations, diagrams, and details.)`
+          activeUserImages.length > 0
+            ? `(${activeUserImages.length} user-attached photo${activeUserImages.length === 1 ? '' : 's'} attached${activePdfImages.length > 0 ? ' AFTER the PDF page images' : ''} — examine carefully for handwritten or printed text, equations, diagrams, and details.)`
             : '',
-          `User Question: ${prompt || (images.length > 0 ? 'Solve or explain what is shown in the attached image step by step.' : MODE_PROMPTS[mode])}`,
+          `User Question: ${prompt || (activeAllImages.length > 0 ? 'Read and explain what is shown in the attached document/image carefully.' : MODE_PROMPTS[mode])}`,
         ]
           .filter(Boolean)
           .join('\n\n');
 
         const inputPayload =
-          images.length > 0
+          activeAllImages.length > 0
             ? [
                 { type: 'text' as const, text: composedPrompt },
-                ...images.map((img) => ({
+                ...activeAllImages.map((img) => ({
                   type: 'image' as const,
                   data: img.data,
                   mime_type: img.mimeType,

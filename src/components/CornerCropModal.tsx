@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Check, Maximize2, RotateCcw, Sparkles, X } from 'lucide-react';
+import { Check, Maximize2, RotateCcw, ScanLine, X } from 'lucide-react';
 import {
   detectQuadCorners,
   fullFrameCorners,
@@ -144,7 +144,7 @@ export function CornerCropModal({
               onClick={handleAutoDetect}
               className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium bg-[#F3F4F6] dark:bg-[#232833] rounded-lg hover:bg-gray-200 dark:hover:bg-[#2C323E]"
             >
-              <Sparkles className="w-3.5 h-3.5 text-[#DC2626]" />
+              <ScanLine className="w-3.5 h-3.5 text-[#DC2626]" />
               Auto Detect
             </button>
             <button

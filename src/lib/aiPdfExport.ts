@@ -248,7 +248,7 @@ export async function generateAiAnswerPdfBytes(options: AiPdfExportOptions): Pro
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
   const mono = await doc.embedFont(StandardFonts.Courier);
 
-  const safeTitle = sanitizePdfText(options.title.trim() || 'PDFLY AI Solution').slice(0, 90);
+  const safeTitle = sanitizePdfText(options.title.trim() || 'Study Solution').slice(0, 90);
   const dateLabel = new Date().toLocaleDateString(undefined, {
     year: 'numeric',
     month: 'short',
@@ -261,9 +261,8 @@ export async function generateAiAnswerPdfBytes(options: AiPdfExportOptions): Pro
   let y = A4_H - MARGIN_TOP;
 
   const drawContinuationHeader = (p: PDFPage) => {
-    p.drawText('PDFLY AI', { x: MARGIN_X, y: A4_H - 30, size: 8, font: bold, color: PDF_RED });
-    p.drawText(safeTitle.slice(0, 70), {
-      x: MARGIN_X + 46,
+    p.drawText(safeTitle.slice(0, 82), {
+      x: MARGIN_X,
       y: A4_H - 30,
       size: 8,
       font: regular,
@@ -307,7 +306,7 @@ export async function generateAiAnswerPdfBytes(options: AiPdfExportOptions): Pro
     height: 44,
     color: PDF_RED,
   });
-  page.drawText('PDFLY AI  |  STUDY & SOLUTION REPORT', {
+  page.drawText('STUDY & SOLUTION REPORT', {
     x: MARGIN_X + 14,
     y: y + 28,
     size: 8,
@@ -531,7 +530,7 @@ export async function generateAiAnswerPdfBytes(options: AiPdfExportOptions): Pro
       thickness: 0.4,
       color: BORDER_LIGHT,
     });
-    p.drawText('Created with PDFLY AI', {
+    p.drawText(dateLabel, {
       x: MARGIN_X,
       y: 23,
       size: 7.5,

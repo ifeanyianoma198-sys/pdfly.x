@@ -615,20 +615,22 @@ export async function ocrPagesToCleanTextPdf(
   let page = doc.addPage([pageWidth, pageHeight]);
   let y = pageHeight - margin;
 
-  const cleanTitle = (title.trim() || 'Scanned Document').replace(/[^\x20-\x7E\xA0-\xFF]/g, ' ');
+  const cleanTitle = (title.trim() || 'Scanned Document')
+    .replace(/[^\x20-\x7E\xA0-\xFF]/g, ' ')
+    .trim();
   page.drawText(cleanTitle.slice(0, 100), {
     x: margin,
     y,
-    size: 18,
+    size: 17,
     font: bold,
-    color: rgb(0.07, 0.09, 0.15),
+    color: rgb(0, 0, 0),
   });
   y -= 10;
   page.drawLine({
     start: { x: margin, y },
     end: { x: pageWidth - margin, y },
-    thickness: 1.5,
-    color: rgb(0.86, 0.15, 0.15),
+    thickness: 1,
+    color: rgb(0, 0, 0),
   });
   y -= 24;
 

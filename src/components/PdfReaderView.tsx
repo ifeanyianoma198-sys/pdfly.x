@@ -20,7 +20,7 @@ import {
   Search,
   Share2,
   Signature,
-  Sparkles,
+  Brain,
   Square,
   Circle,
   Sun,
@@ -841,7 +841,7 @@ export function PdfReaderView({
             title="Ask AI Assistant"
             className="hidden sm:inline-flex items-center gap-1.5 px-3 h-9 text-xs font-medium bg-[#F1F3F6] dark:bg-[#191F2C] hover:bg-red-50 dark:hover:bg-red-950/40 text-[#DC2626] dark:text-[#F87171] rounded-lg whitespace-nowrap"
           >
-            <Sparkles className="w-3.5 h-3.5" />
+            <Brain className="w-3.5 h-3.5" />
             AI
           </button>
           <button
@@ -931,7 +931,7 @@ export function PdfReaderView({
             <ImagePlus className="w-3.5 h-3.5" />
             Image
           </button>
-          <input ref={imageInputRef} type="file" accept="image/*" onChange={handleImageInsert} className="hidden" />
+          <input ref={imageInputRef} type="file" accept="image/*" onChange={handleImageInsert} className="sr-only" tabIndex={-1} aria-hidden="true" />
           <button
             onClick={() => setSigOpen(true)}
             className="inline-flex items-center gap-1.5 px-2.5 h-8 text-xs font-medium rounded-md text-[#5B6472] dark:text-[#94A3B8] hover:bg-[#F1F3F6] dark:hover:bg-[#191F2C] whitespace-nowrap shrink-0"

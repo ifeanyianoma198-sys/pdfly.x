@@ -10,7 +10,7 @@ import {
   Moon,
   RefreshCw,
   ScanLine,
-  Sparkles,
+  Brain,
   Sun,
   Wrench,
   CheckCircle2,
@@ -71,7 +71,7 @@ const NAV_ITEMS: Array<{ id: NavSection; label: string; shortLabel: string; icon
   { id: 'home', label: 'Home', shortLabel: 'Home', icon: Home },
   { id: 'tools', label: 'Tools', shortLabel: 'Tools', icon: Wrench },
   { id: 'scan', label: 'Scan', shortLabel: 'Scan', icon: ScanLine },
-  { id: 'ai', label: 'AI Assistant', shortLabel: 'AI', icon: Sparkles },
+  { id: 'ai', label: 'AI Assistant', shortLabel: 'AI', icon: Brain },
   { id: 'files', label: 'Files', shortLabel: 'Files', icon: FolderOpen },
 ];
 
@@ -653,14 +653,18 @@ export default function App() {
           accept={IMPORT_ACCEPT_ATTRIBUTE}
           multiple
           onChange={handleImportFiles}
-          className="hidden"
+          className="sr-only"
+          tabIndex={-1}
+          aria-hidden="true"
         />
         <input
           ref={folderInputRef}
           type="file"
           multiple
           onChange={handleImportFiles}
-          className="hidden"
+          className="sr-only"
+          tabIndex={-1}
+          aria-hidden="true"
           {...({ webkitdirectory: '', directory: '' } as React.InputHTMLAttributes<HTMLInputElement>)}
         />
 

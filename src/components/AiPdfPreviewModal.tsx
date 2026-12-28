@@ -19,7 +19,7 @@ export function AiPdfPreviewModal({
   onSaveToLibrary,
   onNotify,
 }: AiPdfPreviewModalProps) {
-  const [title, setTitle] = useState('PDFLY AI Solution');
+  const [title, setTitle] = useState('Study Solution');
   const [pdfBytes, setPdfBytes] = useState<Uint8Array | null>(null);
   const [pagePreviews, setPagePreviews] = useState<string[]>([]);
   const [rendering, setRendering] = useState(false);
@@ -28,7 +28,7 @@ export function AiPdfPreviewModal({
 
   useEffect(() => {
     if (open && exportOptions) {
-      setTitle(exportOptions.title || 'PDFLY AI Solution');
+      setTitle(exportOptions.title || 'Study Solution');
     }
   }, [open, exportOptions]);
 
@@ -44,7 +44,7 @@ export function AiPdfPreviewModal({
       try {
         const bytes = await generateAiAnswerPdfBytes({
           ...exportOptions,
-          title: title.trim() || 'PDFLY AI Solution',
+          title: title.trim() || 'Study Solution',
         });
         if (cancelled) return;
         setPdfBytes(bytes);
@@ -89,7 +89,7 @@ export function AiPdfPreviewModal({
 
   if (!open || !exportOptions) return null;
 
-  const fileName = `${(title.trim() || 'PDFLY_AI_Solution').replace(/[^\w\- ]/g, '_').trim()}.pdf`;
+  const fileName = `${(title.trim() || 'Study_Solution').replace(/[^\w\- ]/g, '_').trim()}.pdf`;
 
   const handleDownload = () => {
     if (!pdfBytes) return;
@@ -107,7 +107,7 @@ export function AiPdfPreviewModal({
     if (!pdfBytes) return;
     setSaving(true);
     try {
-      await onSaveToLibrary(title.trim() || 'PDFLY AI Solution', pdfBytes);
+      await onSaveToLibrary(title.trim() || 'Study Solution', pdfBytes);
       onClose();
     } finally {
       setSaving(false);

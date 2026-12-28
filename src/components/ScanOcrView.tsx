@@ -5,6 +5,7 @@ import {
   Check,
   Crop,
   Download,
+  FileCheck2,
   FileSearch,
   FileText,
   Image as ImageIcon,
@@ -14,7 +15,6 @@ import {
   RotateCcw,
   RotateCw,
   SlidersHorizontal,
-  Sparkles,
   Trash2,
   Upload,
   X,
@@ -123,6 +123,7 @@ export function ScanOcrView({ onSaveNewPdf, onOpenDocumentInReader, onNotify }: 
   const [docTitle, setDocTitle] = useState('Scanned Document');
   const [outputMode, setOutputMode] = useState<OutputMode>('searchable-scan');
   const [autoOcr, setAutoOcr] = useState(true);
+  const [useAiHandwriting, setUseAiHandwriting] = useState(true);
   const [ocrProgress, setOcrProgress] = useState<string>('');
   const [busy, setBusy] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -133,6 +134,8 @@ export function ScanOcrView({ onSaveNewPdf, onOpenDocumentInReader, onNotify }: 
   const streamRef = useRef<MediaStream | null>(null);
   const workerRef = useRef<Worker | null>(null);
   const ocrQueueBusyRef = useRef(false);
+  const takePhotoInputRef = useRef<HTMLInputElement | null>(null);
+  const galleryInputRef = useRef<HTMLInputElement | null>(null);
 
   const stopCamera = () => {
     streamRef.current?.getTracks().forEach((t) => t.stop());
@@ -160,13 +163,41 @@ export function ScanOcrView({ onSaveNewPdf, onOpenDocumentInReader, onNotify }: 
 
   const recognizePage = useCallback(
     async (page: ScannedPage): Promise<{ text: string; lines: OcrLineBox[] }> => {
+      if (useAiHandwriting) {
+        try {
+          setOcrProgress('AI carefully reading handwriting & exact text...');
+          // Use clean straightened original color/shading so AI can read faint pencil/pen strokes
+          const aiCrop = await processScanPage(page.originalUrl, page.corners, page.rotation, 'original', 0, 0, 0.84);
+          const res = await fetch('/api/ai/assist', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              mode: 'transcribe',
+              prompt:
+                'Transcribe the EXACT content of this scanned page verbatim and neatly. Decipher unclear or messy handwriting carefully without changing, summarizing, or adding any words.',
+              images: [{ dataUrl: aiCrop.dataUrl, mimeType: 'image/jpeg' }],
+            }),
+          });
+          if (res.ok) {
+            const payload = (await res.json()) as { text?: string };
+            const aiText = (payload.text || '').trim();
+            if (aiText) {
+              return { text: aiText, lines: [] };
+            }
+          }
+        } catch {
+          // Gracefully fall back to offline Tesseract OCR below
+        }
+      }
+
+      setOcrProgress('Reading text with offline OCR...');
       const worker = await getWorker();
       const res = await worker.recognize(page.processedUrl);
       const text = (res.data.text || '').trim();
       const lines = extractOcrLinesFromResult(res.data, page.imgWidth, page.imgHeight);
       return { text, lines };
     },
-    [getWorker]
+    [getWorker, useAiHandwriting]
   );
 
   // Auto-OCR newly captured pages
@@ -226,7 +257,7 @@ export function ScanOcrView({ onSaveNewPdf, onOpenDocumentInReader, onNotify }: 
 
   const ingestImageUrl = async (
     originalUrl: string,
-    defaultFilter: ScanFilterMode = 'enhance'
+    defaultFilter: ScanFilterMode = 'bw'
   ): Promise<ScannedPage> => {
     const img = await loadHtmlImage(originalUrl);
     const corners = detectQuadCorners(img);
@@ -349,15 +380,24 @@ export function ScanOcrView({ onSaveNewPdf, onOpenDocumentInReader, onNotify }: 
       const stem = images[0].name.replace(/\.[^.]+$/, '').trim();
       if (stem) setDocTitle(stem);
     }
+    let added = 0;
     for (const file of images) {
       const url = await new Promise<string>((resolve) => {
         const reader = new FileReader();
         reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => resolve('');
         reader.readAsDataURL(file);
       });
-      if (url) await ingestImageUrl(url);
+      if (url) {
+        await ingestImageUrl(url);
+        added++;
+      }
     }
-    onNotify('info', `Added ${images.length} page${images.length === 1 ? '' : 's'} with auto edge detection & shadow removal.`);
+    if (added > 0) {
+      onNotify('info', `Added ${added} page${added === 1 ? '' : 's'} with auto edge detection & shadow removal.`);
+    } else {
+      onNotify('error', 'Could not read the selected image file(s).');
+    }
   };
 
   const handleUploadPhotos = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -519,22 +559,42 @@ export function ScanOcrView({ onSaveNewPdf, onOpenDocumentInReader, onNotify }: 
               Stop Camera
             </button>
           )}
-          <label className="sm:hidden inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-sm font-medium bg-white dark:bg-[#121620] border border-[#E4E7EC] dark:border-[#252C3B] rounded-xl cursor-pointer whitespace-nowrap">
+          <button
+            type="button"
+            onClick={() => takePhotoInputRef.current?.click()}
+            className="sm:hidden inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-sm font-medium bg-white dark:bg-[#121620] border border-[#E4E7EC] dark:border-[#252C3B] rounded-xl cursor-pointer whitespace-nowrap"
+          >
             <Camera className="w-4 h-4 text-[#DC2626]" />
             Take Photo
-            <input
-              type="file"
-              accept="image/*"
-              capture="environment"
-              onChange={handleUploadPhotos}
-              className="hidden"
-            />
-          </label>
-          <label className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-sm font-medium bg-white dark:bg-[#121620] border border-[#E4E7EC] dark:border-[#252C3B] hover:border-[#DC2626]/50 rounded-xl cursor-pointer whitespace-nowrap">
+          </button>
+          <input
+            ref={takePhotoInputRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            onChange={handleUploadPhotos}
+            className="sr-only"
+            tabIndex={-1}
+            aria-hidden="true"
+          />
+          <button
+            type="button"
+            onClick={() => galleryInputRef.current?.click()}
+            className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-sm font-medium bg-white dark:bg-[#121620] border border-[#E4E7EC] dark:border-[#252C3B] hover:border-[#DC2626]/50 rounded-xl cursor-pointer whitespace-nowrap"
+          >
             <Upload className="w-4 h-4 text-[#DC2626]" />
             Import Gallery
-            <input type="file" accept="image/*" multiple onChange={handleUploadPhotos} className="hidden" />
-          </label>
+          </button>
+          <input
+            ref={galleryInputRef}
+            type="file"
+            accept="image/*"
+            multiple
+            onChange={handleUploadPhotos}
+            className="sr-only"
+            tabIndex={-1}
+            aria-hidden="true"
+          />
         </div>
       </div>
 
@@ -633,11 +693,14 @@ export function ScanOcrView({ onSaveNewPdf, onOpenDocumentInReader, onNotify }: 
               Automatically detects edges, straightens perspective, removes shadows, applies crisp B&W / Grayscale / Enhanced filters, extracts searchable OCR text, and exports as PDF or JPG.
             </p>
           </div>
-          <label className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-lg cursor-pointer mt-1">
+          <button
+            type="button"
+            onClick={() => galleryInputRef.current?.click()}
+            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-lg cursor-pointer mt-1"
+          >
             <Upload className="w-3.5 h-3.5" />
             Choose Gallery Images
-            <input type="file" accept="image/*" multiple onChange={handleUploadPhotos} className="hidden" />
-          </label>
+          </button>
         </div>
       ) : (
         pages.length > 0 && (
@@ -656,15 +719,26 @@ export function ScanOcrView({ onSaveNewPdf, onOpenDocumentInReader, onNotify }: 
                     className="w-full sm:max-w-xs px-3 py-2 text-sm bg-[#F8F9FB] dark:bg-[#0F1115] border border-[#E4E7EC] dark:border-[#252C3B] rounded-lg focus:outline-none focus:border-[#DC2626]"
                   />
                 </div>
-                <label className="inline-flex items-center gap-2 text-xs text-[#5B6472] dark:text-[#94A3B8] cursor-pointer pb-2 whitespace-nowrap">
-                  <input
-                    type="checkbox"
-                    checked={autoOcr}
-                    onChange={(e) => setAutoOcr(e.target.checked)}
-                    className="accent-[#DC2626]"
-                  />
-                  Auto OCR
-                </label>
+                <div className="flex flex-wrap items-center gap-4 pb-2">
+                  <label className="inline-flex items-center gap-2 text-xs text-[#5B6472] dark:text-[#94A3B8] cursor-pointer whitespace-nowrap">
+                    <input
+                      type="checkbox"
+                      checked={autoOcr}
+                      onChange={(e) => setAutoOcr(e.target.checked)}
+                      className="accent-[#DC2626]"
+                    />
+                    Auto OCR
+                  </label>
+                  <label className="inline-flex items-center gap-2 text-xs font-medium text-[#111827] dark:text-[#F1F5F9] cursor-pointer whitespace-nowrap">
+                    <input
+                      type="checkbox"
+                      checked={useAiHandwriting}
+                      onChange={(e) => setUseAiHandwriting(e.target.checked)}
+                      className="accent-[#DC2626]"
+                    />
+                    AI Handwriting Read
+                  </label>
+                </div>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 {totalExtractedChars > 0 && (
@@ -690,8 +764,8 @@ export function ScanOcrView({ onSaveNewPdf, onOpenDocumentInReader, onNotify }: 
                   onClick={() => exportAsRealPdf(outputMode)}
                   className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-lg disabled:opacity-50 whitespace-nowrap"
                 >
-                  {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
-                  {outputMode === 'text-pdf' ? 'Export Clean Text PDF' : 'Export Searchable PDF'}
+                  {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileCheck2 className="w-3.5 h-3.5" />}
+                  {outputMode === 'text-pdf' ? 'Export Neat B&W PDF' : 'Export Clean B&W PDF'}
                 </button>
               </div>
             </div>
@@ -857,7 +931,7 @@ export function ScanOcrView({ onSaveNewPdf, onOpenDocumentInReader, onNotify }: 
                             }
                             className="text-[11px] font-medium text-[#DC2626] hover:underline"
                           >
-                            Re-run OCR
+                            {useAiHandwriting ? 'Re-read with AI' : 'Re-run OCR'}
                           </button>
                         </div>
                         <textarea

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Copy,
@@ -130,9 +130,11 @@ export function ToolsView({
   const [activeTool, setActiveTool] = useState<ToolId | null>(initialToolId);
   const [selectedDocId, setSelectedDocId] = useState<string>('');
   const [uploadedFiles, setUploadedFiles] = useState<File[]>([]);
+  const [isDraggingFile, setIsDraggingFile] = useState(false);
   const [processing, setProcessing] = useState(false);
   const [resultNote, setResultNote] = useState('');
   const [saveToLibrary, setSaveToLibrary] = useState(true);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Tool-specific options
   const [rangeInput, setRangeInput] = useState('1');
@@ -481,14 +483,44 @@ export function ToolsView({
 
     const acceptAttr =
       activeTool === 'images-to-pdf'
-        ? 'image/*'
+        ? 'image/*,.jpg,.jpeg,.png,.webp'
         : activeTool === 'word-to-pdf'
-          ? '.docx,.doc'
+          ? '.docx,.doc,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/msword'
           : activeTool === 'excel-to-pdf'
-            ? '.xlsx,.xls,.csv'
+            ? '.xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv'
             : activeTool === 'ppt-to-pdf'
-              ? '.pptx'
+              ? '.pptx,.ppt,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.ms-powerpoint'
               : 'application/pdf,.pdf';
+
+    const acceptUploadedFiles = (incoming: File[]) => {
+      if (!incoming.length) return;
+      const matches = incoming.filter((f) => {
+        const lower = f.name.toLowerCase();
+        if (activeTool === 'images-to-pdf') {
+          return f.type.startsWith('image/') || /\.(jpg|jpeg|png|webp|gif)$/i.test(lower);
+        }
+        if (activeTool === 'word-to-pdf') return /\.(docx|doc)$/i.test(lower);
+        if (activeTool === 'excel-to-pdf') return /\.(xlsx|xls|csv)$/i.test(lower) || f.type === 'text/csv';
+        if (activeTool === 'ppt-to-pdf') return /\.(pptx|ppt)$/i.test(lower);
+        return lower.endsWith('.pdf') || f.type === 'application/pdf';
+      });
+      if (!matches.length) {
+        onNotify(
+          'error',
+          activeTool === 'images-to-pdf'
+            ? 'Please choose image files (JPG, PNG, or WebP).'
+            : isOfficeInput
+              ? `Please choose a valid ${activeTool === 'word-to-pdf' ? 'Word (.docx/.doc)' : activeTool === 'excel-to-pdf' ? 'Excel/CSV (.xlsx/.xls/.csv)' : 'PowerPoint (.pptx)'} file.`
+              : 'Please choose a PDF (.pdf) file.'
+        );
+        return;
+      }
+      setUploadedFiles((prev) => (isMultiFile ? [...prev, ...matches] : [matches[0]]));
+      onNotify(
+        'success',
+        `Loaded ${matches.length === 1 ? matches[0].name : `${matches.length} files`}.`
+      );
+    };
 
     return (
       <div className="max-w-3xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6 animate-pdfly-in">
@@ -520,16 +552,25 @@ export function ToolsView({
             <div className="space-y-4">
               {!isMultiFile && !isOfficeInput && activeDocs.length > 0 && (
                 <div>
-                  <label className="block text-xs font-medium text-[#5B6472] dark:text-[#94A3B8] mb-1.5">
-                    Select from library
-                  </label>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label className="block text-xs font-medium text-[#5B6472] dark:text-[#94A3B8]">
+                      Select from library
+                    </label>
+                    {uploadedFiles.length > 0 && (
+                      <span className="text-[11px] font-medium text-[#DC2626]">
+                        Using uploaded file instead
+                      </span>
+                    )}
+                  </div>
                   <select
                     value={selectedDocId}
                     onChange={(e) => {
                       setSelectedDocId(e.target.value);
                       setUploadedFiles([]);
                     }}
-                    className="w-full px-3 py-2.5 text-sm bg-[#F8F9FB] dark:bg-[#0F1115] border border-[#E4E7EC] dark:border-[#252C3B] rounded-lg"
+                    className={`w-full px-3 py-2.5 text-sm bg-[#F8F9FB] dark:bg-[#0F1115] border border-[#E4E7EC] dark:border-[#252C3B] rounded-lg transition-opacity ${
+                      uploadedFiles.length > 0 ? 'opacity-60' : ''
+                    }`}
                   >
                     {activeDocs.map((d) => (
                       <option key={d.id} value={d.id}>
@@ -548,33 +589,71 @@ export function ToolsView({
                       ? 'Upload source document'
                       : 'Or upload a file from device'}
                 </label>
-                <label className="flex flex-col items-center justify-center p-6 border border-dashed border-[#CBD5E1] dark:border-[#334155] rounded-xl cursor-pointer hover:bg-[#F8F9FB] dark:hover:bg-[#191F2C] transition-colors text-center">
-                  <Upload className="w-5 h-5 text-[#DC2626] mb-2" />
-                  <span className="text-sm font-medium">
-                    {uploadedFiles.length > 0
-                      ? `${uploadedFiles.length} file${uploadedFiles.length === 1 ? '' : 's'} selected`
-                      : `Choose ${isMultiFile ? 'files' : 'file'}`}
-                  </span>
-                  <span className="text-xs text-[#5B6472] dark:text-[#94A3B8] mt-1">
-                    Processed locally in your browser
-                  </span>
+                <div
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setIsDraggingFile(true);
+                  }}
+                  onDragLeave={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setIsDraggingFile(false);
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setIsDraggingFile(false);
+                    const dropped = Array.from(e.dataTransfer.files || []);
+                    acceptUploadedFiles(dropped);
+                  }}
+                  className={`rounded-xl border border-dashed transition-colors ${
+                    isDraggingFile
+                      ? 'border-[#DC2626] bg-red-50/70 dark:bg-red-950/30'
+                      : 'border-[#CBD5E1] dark:border-[#334155] hover:bg-[#F8F9FB] dark:hover:bg-[#191F2C]'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="w-full flex flex-col items-center justify-center p-6 cursor-pointer text-center"
+                  >
+                    <Upload className="w-5 h-5 text-[#DC2626] mb-2" />
+                    <span className="text-sm font-medium">
+                      {uploadedFiles.length > 0
+                        ? isMultiFile
+                          ? `${uploadedFiles.length} file${uploadedFiles.length === 1 ? '' : 's'} selected — click to add more`
+                          : `${uploadedFiles[0].name} — click to replace`
+                        : `Choose ${isMultiFile ? 'files' : 'file'}`}
+                    </span>
+                    <span className="text-xs text-[#5B6472] dark:text-[#94A3B8] mt-1">
+                      Tap to browse or drag & drop · Processed locally in your browser
+                    </span>
+                  </button>
                   <input
+                    ref={fileInputRef}
                     type="file"
                     accept={acceptAttr}
                     multiple={isMultiFile}
-                    className="hidden"
+                    className="sr-only"
+                    tabIndex={-1}
+                    aria-hidden="true"
                     onChange={(e) => {
                       const files = Array.from(e.target.files || []);
-                      setUploadedFiles(isMultiFile ? [...uploadedFiles, ...files] : files);
+                      e.target.value = '';
+                      acceptUploadedFiles(files);
                     }}
                   />
-                </label>
+                </div>
                 {uploadedFiles.length > 0 && (
                   <ul className="mt-2 divide-y divide-[#F1F3F6] dark:divide-[#191F2C] text-xs">
                     {uploadedFiles.map((f, idx) => (
                       <li key={`${f.name}-${idx}`} className="py-1.5 flex items-center justify-between gap-2">
-                        <span className="truncate">{f.name}</span>
+                        <span className="truncate font-medium">
+                          {f.name} <span className="font-normal text-[#5B6472]">({Math.max(1, Math.round(f.size / 1024))} KB)</span>
+                        </span>
                         <button
+                          type="button"
                           onClick={() => setUploadedFiles((prev) => prev.filter((_, i) => i !== idx))}
                           className="text-red-600 hover:underline shrink-0"
                         >

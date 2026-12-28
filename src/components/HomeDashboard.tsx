@@ -13,7 +13,7 @@ import {
   FileOutput,
   ArrowUpRight,
   Clock,
-  Sparkles,
+  Brain,
   LayoutGrid,
   List as ListIcon,
   Command,
@@ -429,7 +429,7 @@ export function HomeDashboard({
                           aria-label={`Ask AI about ${doc.title}`}
                           className="min-w-[32px] min-h-[32px] flex items-center justify-center rounded-lg text-[#6B7280] dark:text-[#9CA3AF] hover:text-[#DC2626] hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors"
                         >
-                          <Sparkles className="w-3.5 h-3.5" />
+                          <Brain className="w-3.5 h-3.5" />
                         </button>
                         <button
                           onClick={() => onToggleStar(doc)}
@@ -474,7 +474,7 @@ export function HomeDashboard({
                     className="p-2 rounded-lg text-[#6B7280] hover:text-[#DC2626] hover:bg-red-50 dark:hover:bg-red-950/30"
                     aria-label="Ask AI"
                   >
-                    <Sparkles className="w-4 h-4" />
+                    <Brain className="w-4 h-4" />
                   </button>
                   <button
                     onClick={() => onToggleStar(doc)}

@@ -20,7 +20,7 @@ import {
   RefreshCw,
   Share2,
   Sigma,
-  Sparkles,
+  Brain,
   Table2,
   Trash2,
   Upload,
@@ -29,7 +29,8 @@ import {
 } from 'lucide-react';
 import type { ChatMessage, ChatMessageImage, PdfDocumentRecord } from '../types/pdf';
 import { getChatHistory, getDocumentBlob, saveChatHistory } from '../lib/indexedDb';
-import { extractCombinedTextForAI } from '../lib/pdfEngine';
+import { extractPdfContextForAI, type PdfAiPageImage } from '../lib/pdfEngine';
+import { IMPORT_ACCEPT_ATTRIBUTE, importRealDocumentFile } from '../lib/documentImport';
 import { buildEntriesFromMessages, formatReadableMath, type AiPdfExportOptions } from '../lib/aiPdfExport';
 import { AiPdfPreviewModal } from './AiPdfPreviewModal';
 import { PdfFileIcon } from './PdfLogo';
@@ -118,6 +119,8 @@ export function AiAssistantView({
   const [selectedDocId, setSelectedDocId] = useState<string>(initialDocId || '');
   const [docTitle, setDocTitle] = useState('');
   const [docText, setDocText] = useState('');
+  const [docPageImages, setDocPageImages] = useState<PdfAiPageImage[]>([]);
+  const [extractStatus, setExtractStatus] = useState('');
   const [extracting, setExtracting] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState(initialExcerpt ? `Explain this excerpt:\n"${initialExcerpt}"` : '');
@@ -153,6 +156,8 @@ export function AiAssistantView({
     if (!selectedDocId) {
       setDocTitle('');
       setDocText('');
+      setDocPageImages([]);
+      setExtractStatus('');
       setExtracting(false);
       getChatHistory('__general_chat__')
         .then((history) => {
@@ -168,7 +173,9 @@ export function AiAssistantView({
     if (!rec) return;
 
     setExtracting(true);
+    setExtractStatus('Reading PDF...');
     setDocTitle(rec.title);
+    setDocPageImages([]);
     setQuiz(null);
     setQuizAnswers({});
 
@@ -181,15 +188,26 @@ export function AiAssistantView({
         if (cancelled) return;
         setMessages(history);
         if (bytes) {
-          const text = await extractCombinedTextForAI(bytes);
-          if (!cancelled) setDocText(text);
+          const ctx = await extractPdfContextForAI(bytes, {
+            onProgress: (status) => {
+              if (!cancelled) setExtractStatus(status);
+            },
+          });
+          if (!cancelled) {
+            setDocText(ctx.text);
+            setDocPageImages(ctx.pageImages);
+          }
         } else {
           setDocText('');
+          setDocPageImages([]);
         }
       } catch (err) {
-        if (!cancelled) onNotify('error', err instanceof Error ? err.message : 'Could not extract PDF text.');
+        if (!cancelled) onNotify('error', err instanceof Error ? err.message : 'Could not read PDF.');
       } finally {
-        if (!cancelled) setExtracting(false);
+        if (!cancelled) {
+          setExtracting(false);
+          setExtractStatus('');
+        }
       }
     })();
 
@@ -213,25 +231,59 @@ export function AiAssistantView({
     setShowScrollDown(el.scrollHeight - el.scrollTop - el.clientHeight > 140);
   };
 
+  const attachDocumentFile = async (file: File) => {
+    const lower = file.name.toLowerCase();
+    if (file.type.startsWith('image/') || /\.(jpg|jpeg|png|webp|gif)$/i.test(lower)) {
+      await handleAttachImages([file]);
+      return;
+    }
+
+    setExtracting(true);
+    setExtractStatus('Reading document...');
+    setSelectedDocId('');
+    setDocTitle(file.name.replace(/\.[^.]+$/i, ''));
+    setDocPageImages([]);
+    setQuiz(null);
+    setMenuOpen(false);
+    try {
+      let bytes: Uint8Array;
+      if (lower.endsWith('.pdf') || file.type === 'application/pdf') {
+        bytes = new Uint8Array(await file.arrayBuffer());
+      } else {
+        setExtractStatus(`Converting ${file.name}...`);
+        const converted = await importRealDocumentFile(file);
+        bytes = converted.bytes;
+        setDocTitle(converted.title);
+      }
+      const ctx = await extractPdfContextForAI(bytes, {
+        onProgress: (status) => setExtractStatus(status),
+      });
+      setDocText(ctx.text);
+      setDocPageImages(ctx.pageImages);
+      if (ctx.pageImages.length > 0) {
+        onNotify(
+          'success',
+          `Attached "${file.name}" — auto-reading ${ctx.pageImages.length} scanned page${ctx.pageImages.length === 1 ? '' : 's'} with Vision.`
+        );
+      } else {
+        onNotify('success', `Attached "${file.name}" for PDFLY AI.`);
+      }
+    } catch (err) {
+      setDocTitle('');
+      setDocText('');
+      setDocPageImages([]);
+      onNotify('error', err instanceof Error ? err.message : 'Failed to read document.');
+    } finally {
+      setExtracting(false);
+      setExtractStatus('');
+    }
+  };
+
   const handleDirectPdfUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    setExtracting(true);
-    setSelectedDocId('');
-    setDocTitle(file.name.replace(/\.pdf$/i, ''));
-    setQuiz(null);
-    setMenuOpen(false);
-    try {
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      const text = await extractCombinedTextForAI(bytes);
-      setDocText(text);
-      onNotify('success', `Attached "${file.name}" for PDFLY AI.`);
-    } catch (err) {
-      onNotify('error', err instanceof Error ? err.message : 'Failed to extract PDF text.');
-    } finally {
-      setExtracting(false);
-    }
+    await attachDocumentFile(file);
   };
 
   const handleAttachImages = async (files: File[]) => {
@@ -268,7 +320,7 @@ export function AiAssistantView({
     const imgsToSend = options?.imagesOverride ?? attachedImages;
     const trimmedPrompt = promptText.trim();
 
-    if (!trimmedPrompt && imgsToSend.length === 0 && !docText) {
+    if (!trimmedPrompt && imgsToSend.length === 0 && !docText && docPageImages.length === 0) {
       onNotify('info', 'Type a question, attach an image, or select a PDF first.');
       return;
     }
@@ -307,6 +359,11 @@ export function AiAssistantView({
         body: JSON.stringify({
           documentTitle: docTitle || undefined,
           documentText: docText ? docText.slice(0, 60000) : '',
+          pdfPageImages: docPageImages.map((im) => ({
+            dataUrl: im.dataUrl,
+            mimeType: im.mimeType,
+            pageNumber: im.pageNumber,
+          })),
           mode,
           prompt: displayPrompt,
           images: imgsToSend.map((im) => ({ dataUrl: im.dataUrl, mimeType: im.mimeType })),
@@ -406,7 +463,7 @@ export function AiAssistantView({
     const answerMsg = messages[assistantIdx];
     const prevMsg = messages[assistantIdx - 1];
     const qText = prevMsg?.role === 'user' ? prevMsg.content : undefined;
-    const shortTitle = (qText || docTitle || 'PDFLY AI Solution')
+    const shortTitle = (qText || docTitle || 'Study Solution')
       .replace(/\s+/g, ' ')
       .trim()
       .slice(0, 60);
@@ -425,7 +482,7 @@ export function AiAssistantView({
       return;
     }
     setExportOptions({
-      title: docTitle ? `${docTitle} — AI Notes` : 'PDFLY AI Conversation',
+      title: docTitle ? `${docTitle} — Notes` : 'Study Notes & Solutions',
       sourceDocTitle: docTitle || undefined,
       entries,
     });
@@ -443,7 +500,7 @@ export function AiAssistantView({
     : 0;
 
   const isEmptyState = messages.length === 0 && !quiz && !busy;
-  const hasDocContext = Boolean(docText || docTitle);
+  const hasDocContext = Boolean(docText || docTitle || docPageImages.length > 0);
 
   return (
     <div
@@ -456,20 +513,24 @@ export function AiAssistantView({
       }}
       onDrop={async (e) => {
         const files = Array.from(e.dataTransfer.files || []);
-        if (files.some((f) => f.type.startsWith('image/'))) {
-          e.preventDefault();
-          e.stopPropagation();
-          await handleAttachImages(files);
-        }
+        if (!files.length) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const imgFiles = files.filter((f) => f.type.startsWith('image/') || /\.(jpg|jpeg|png|webp|gif)$/i.test(f.name));
+        const docFile = files.find((f) => !f.type.startsWith('image/') && !/\.(jpg|jpeg|png|webp|gif)$/i.test(f.name));
+        if (imgFiles.length) await handleAttachImages(imgFiles);
+        if (docFile) await attachDocumentFile(docFile);
       }}
     >
       {/* Hidden File Pickers */}
       <input
         ref={uploadPdfRef}
         type="file"
-        accept="application/pdf,.pdf"
+        accept={IMPORT_ACCEPT_ATTRIBUTE}
         onChange={handleDirectPdfUpload}
-        className="hidden"
+        className="sr-only"
+        tabIndex={-1}
+        aria-hidden="true"
       />
       <input
         ref={uploadImgRef}
@@ -477,7 +538,9 @@ export function AiAssistantView({
         accept="image/*"
         multiple
         onChange={handleImageInput}
-        className="hidden"
+        className="sr-only"
+        tabIndex={-1}
+        aria-hidden="true"
       />
       <input
         ref={cameraImgRef}
@@ -485,14 +548,16 @@ export function AiAssistantView({
         accept="image/*"
         capture="environment"
         onChange={handleImageInput}
-        className="hidden"
+        className="sr-only"
+        tabIndex={-1}
+        aria-hidden="true"
       />
 
       {/* Top Header matching reference screenshot */}
       <header className="flex items-center justify-between gap-3 py-4 border-b border-[#E5E7EB] dark:border-[#222730] shrink-0">
         <div className="flex items-center gap-3 min-w-0">
           <div className="w-10 h-10 rounded-xl bg-red-50 dark:bg-[#1E222A] border border-red-100 dark:border-[#2B313C] flex items-center justify-center shrink-0">
-            <Sparkles className="w-5 h-5 text-[#DC2626] dark:text-[#F87171]" />
+            <Brain className="w-5 h-5 text-[#DC2626] dark:text-[#F87171]" />
           </div>
           <div className="min-w-0">
             <h1 className="text-base sm:text-lg font-semibold leading-tight tracking-tight text-[#111827] dark:text-[#F9FAFB]">
@@ -1038,12 +1103,34 @@ export function AiAssistantView({
                 <Camera className="w-4 h-4" />
               </button>
 
-              {activeDocs.length > 0 ? (
-                <div className="flex items-center gap-1.5 min-w-0 max-w-[180px] sm:max-w-[240px] px-2 py-1 ml-1 rounded-full bg-[#F3F4F6] dark:bg-[#14171D] border border-[#E5E7EB] dark:border-[#2B313D]">
+              {docTitle && !selectedDocId ? (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 ml-1 rounded-full bg-[#F3F4F6] dark:bg-[#14171D] border border-[#E5E7EB] dark:border-[#2B313D] text-[11px] font-medium truncate max-w-[200px] sm:max-w-[260px]">
+                  <PdfFileIcon className="w-4 h-4 shrink-0" />
+                  <span className="truncate">{docTitle}</span>
+                  {docPageImages.length > 0 && (
+                    <span className="shrink-0 text-[10px] font-semibold text-[#DC2626]">
+                      Vision
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    aria-label="Remove attached PDF"
+                    onClick={() => {
+                      setDocTitle('');
+                      setDocText('');
+                      setDocPageImages([]);
+                    }}
+                    className="text-[#6B7280] hover:text-[#DC2626] shrink-0"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </span>
+              ) : activeDocs.length > 0 ? (
+                <div className="flex items-center gap-1.5 min-w-0 max-w-[180px] sm:max-w-[250px] px-2 py-1 ml-1 rounded-full bg-[#F3F4F6] dark:bg-[#14171D] border border-[#E5E7EB] dark:border-[#2B313D]">
                   {selectedDocId ? (
                     <PdfFileIcon className="w-4 h-4 shrink-0" />
                   ) : (
-                    <Sparkles className="w-3.5 h-3.5 text-[#DC2626] shrink-0" />
+                    <Brain className="w-3.5 h-3.5 text-[#DC2626] shrink-0" />
                   )}
                   <select
                     value={selectedDocId}
@@ -1060,29 +1147,18 @@ export function AiAssistantView({
                       </option>
                     ))}
                   </select>
+                  {selectedDocId && docPageImages.length > 0 && (
+                    <span className="shrink-0 text-[10px] font-semibold text-[#DC2626] pr-0.5">
+                      Vision
+                    </span>
+                  )}
                 </div>
-              ) : (
-                docTitle && (
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 ml-1 rounded-full bg-[#F3F4F6] dark:bg-[#14171D] text-[11px] font-medium truncate max-w-[180px]">
-                    <PdfFileIcon className="w-4 h-4 shrink-0" />
-                    <span className="truncate">{docTitle}</span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setDocTitle('');
-                        setDocText('');
-                      }}
-                      className="text-[#6B7280] hover:text-[#DC2626]"
-                    >
-                      <X className="w-3 h-3" />
-                    </button>
-                  </span>
-                )
-              )}
+              ) : null}
 
               {extracting && (
-                <span className="text-[11px] text-[#6B7280] whitespace-nowrap hidden sm:inline ml-1">
-                  Reading...
+                <span className="text-[11px] text-[#6B7280] whitespace-nowrap truncate max-w-[160px] ml-1 inline-flex items-center gap-1">
+                  <Loader2 className="w-3 h-3 animate-spin text-[#DC2626] shrink-0" />
+                  <span className="hidden sm:inline">{extractStatus || 'Reading...'}</span>
                 </span>
               )}
             </div>
