@@ -852,6 +852,8 @@ export default function App() {
                   setAiInitialDocId(null);
                   setAiInitialExcerpt(undefined);
                 }}
+                onSaveNewPdf={(title, bytes, src) => saveNewPdfRecord(title, bytes, src)}
+                onOpenDocumentInReader={openDocumentInReader}
                 onNotify={notify}
               />
             ) : (

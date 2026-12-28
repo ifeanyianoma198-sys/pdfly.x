@@ -4,14 +4,21 @@ import {
   ArrowDown,
   ArrowUp,
   BookOpen,
+  Camera,
+  Check,
   CheckCircle2,
+  Copy,
+  FileDown,
   FileText,
   GraduationCap,
+  ImagePlus,
   Languages,
   ListChecks,
   Loader2,
   MoreHorizontal,
   Paperclip,
+  RefreshCw,
+  Share2,
   Sigma,
   Sparkles,
   Table2,
@@ -20,9 +27,11 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
-import type { ChatMessage, PdfDocumentRecord } from '../types/pdf';
+import type { ChatMessage, ChatMessageImage, PdfDocumentRecord } from '../types/pdf';
 import { getChatHistory, getDocumentBlob, saveChatHistory } from '../lib/indexedDb';
 import { extractCombinedTextForAI } from '../lib/pdfEngine';
+import { buildEntriesFromMessages, formatReadableMath, type AiPdfExportOptions } from '../lib/aiPdfExport';
+import { AiPdfPreviewModal } from './AiPdfPreviewModal';
 import { PdfFileIcon } from './PdfLogo';
 
 interface QuizQuestion {
@@ -43,6 +52,8 @@ interface AiAssistantViewProps {
   initialDocId: string | null;
   initialExcerpt?: string;
   onClearInitial: () => void;
+  onSaveNewPdf: (title: string, bytes: Uint8Array, source: 'created') => Promise<PdfDocumentRecord>;
+  onOpenDocumentInReader: (doc: PdfDocumentRecord) => void;
   onNotify: (type: 'success' | 'error' | 'info', msg: string) => void;
 }
 
@@ -63,33 +74,70 @@ const TRANSLATE_LANGUAGES = [
 
 const SUGGESTED_PROMPTS = [
   { label: 'Explain this document in simple terms.', mode: 'explain' },
+  { label: 'Solve a Math, Physics, or Chemistry problem step by step.', mode: 'math' },
   { label: 'Find the most important information.', mode: 'extract' },
 ];
+
+async function compressImageForAi(file: File): Promise<ChatMessageImage> {
+  const dataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('Failed to read image file.'));
+    reader.readAsDataURL(file);
+  });
+
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const el = new Image();
+    el.onload = () => resolve(el);
+    el.onerror = () => reject(new Error('Could not decode image.'));
+    el.src = dataUrl;
+  });
+
+  const maxDim = 1600;
+  const scale = Math.min(1, maxDim / Math.max(img.naturalWidth, img.naturalHeight, 1));
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(img.naturalWidth * scale));
+  c.height = Math.max(1, Math.round(img.naturalHeight * scale));
+  const ctx = c.getContext('2d');
+  if (!ctx) return { dataUrl, mimeType: file.type || 'image/jpeg', name: file.name };
+  ctx.drawImage(img, 0, 0, c.width, c.height);
+  const outUrl = c.toDataURL('image/jpeg', 0.86);
+  return { dataUrl: outUrl, mimeType: 'image/jpeg', name: file.name };
+}
 
 export function AiAssistantView({
   documents,
   initialDocId,
   initialExcerpt,
   onClearInitial,
+  onSaveNewPdf,
+  onOpenDocumentInReader,
   onNotify,
 }: AiAssistantViewProps) {
   const activeDocs = documents.filter((d) => !d.trashed && d.hasBlob !== false);
-  const [selectedDocId, setSelectedDocId] = useState<string>(initialDocId || activeDocs[0]?.id || '');
+  const [selectedDocId, setSelectedDocId] = useState<string>(initialDocId || '');
   const [docTitle, setDocTitle] = useState('');
   const [docText, setDocText] = useState('');
   const [extracting, setExtracting] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState(initialExcerpt ? `Explain this excerpt:\n"${initialExcerpt}"` : '');
+  const [attachedImages, setAttachedImages] = useState<ChatMessageImage[]>([]);
   const [busy, setBusy] = useState(false);
   const [quiz, setQuiz] = useState<GeneratedQuiz | null>(null);
   const [quizAnswers, setQuizAnswers] = useState<Record<number, number>>({});
   const [translateOpen, setTranslateOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [showScrollDown, setShowScrollDown] = useState(false);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [exportOptions, setExportOptions] = useState<AiPdfExportOptions | null>(null);
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
-  const uploadInputRef = useRef<HTMLInputElement | null>(null);
+  const uploadPdfRef = useRef<HTMLInputElement | null>(null);
+  const uploadImgRef = useRef<HTMLInputElement | null>(null);
+  const cameraImgRef = useRef<HTMLInputElement | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
+
+  const storageKey = selectedDocId || '__general_chat__';
 
   useEffect(() => {
     if (initialDocId) {
@@ -100,11 +148,25 @@ export function AiAssistantView({
   }, [initialDocId, initialExcerpt, onClearInitial]);
 
   useEffect(() => {
-    if (!selectedDocId) return;
+    let cancelled = false;
+
+    if (!selectedDocId) {
+      setDocTitle('');
+      setDocText('');
+      setExtracting(false);
+      getChatHistory('__general_chat__')
+        .then((history) => {
+          if (!cancelled) setMessages(history);
+        })
+        .catch(() => {});
+      return () => {
+        cancelled = true;
+      };
+    }
+
     const rec = activeDocs.find((d) => d.id === selectedDocId);
     if (!rec) return;
 
-    let cancelled = false;
     setExtracting(true);
     setDocTitle(rec.title);
     setQuiz(null);
@@ -148,25 +210,23 @@ export function AiAssistantView({
   const handleScroll = () => {
     const el = scrollRef.current;
     if (!el) return;
-    const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-    setShowScrollDown(distFromBottom > 140);
+    setShowScrollDown(el.scrollHeight - el.scrollTop - el.clientHeight > 140);
   };
 
-  const handleDirectUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleDirectPdfUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
     setExtracting(true);
     setSelectedDocId('');
     setDocTitle(file.name.replace(/\.pdf$/i, ''));
-    setMessages([]);
     setQuiz(null);
     setMenuOpen(false);
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
       const text = await extractCombinedTextForAI(bytes);
       setDocText(text);
-      onNotify('success', `Loaded "${file.name}" for PDFLY AI.`);
+      onNotify('success', `Attached "${file.name}" for PDFLY AI.`);
     } catch (err) {
       onNotify('error', err instanceof Error ? err.message : 'Failed to extract PDF text.');
     } finally {
@@ -174,30 +234,69 @@ export function AiAssistantView({
     }
   };
 
-  const sendRequest = async (mode: string, promptText: string) => {
-    if (!promptText.trim() && !docText) {
-      onNotify('error', 'Select or upload a PDF document first.');
+  const handleAttachImages = async (files: File[]) => {
+    const imgs = files.filter((f) => f.type.startsWith('image/') || /\.(jpg|jpeg|png|webp|gif)$/i.test(f.name));
+    if (!imgs.length) return;
+    const remaining = Math.max(0, 4 - attachedImages.length);
+    if (remaining === 0) {
+      onNotify('info', 'You can attach up to 4 images per question.');
       return;
     }
-    if (!docText && docTitle && mode !== 'chat') {
-      onNotify('info', 'No selectable text found in this PDF — try running Scan to PDF (OCR) first for better answers.');
+    try {
+      const processed = await Promise.all(imgs.slice(0, remaining).map(compressImageForAi));
+      setAttachedImages((prev) => [...prev, ...processed]);
+    } catch (err) {
+      onNotify('error', err instanceof Error ? err.message : 'Could not attach image.');
+    }
+  };
+
+  const handleImageInput = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (files.length) await handleAttachImages(files);
+  };
+
+  const sendRequest = async (
+    mode: string,
+    promptText: string,
+    options?: {
+      imagesOverride?: ChatMessageImage[];
+      baseMessages?: ChatMessage[];
+      skipUserMessage?: boolean;
+    }
+  ) => {
+    const imgsToSend = options?.imagesOverride ?? attachedImages;
+    const trimmedPrompt = promptText.trim();
+
+    if (!trimmedPrompt && imgsToSend.length === 0 && !docText) {
+      onNotify('info', 'Type a question, attach an image, or select a PDF first.');
+      return;
     }
 
     setTranslateOpen(false);
     setMenuOpen(false);
 
+    const priorMessages = options?.baseMessages ?? messages;
+    const displayPrompt =
+      trimmedPrompt || (imgsToSend.length > 0 ? 'Solve or explain the attached image step by step.' : mode);
+
     const userMsg: ChatMessage = {
       id: `m_${Date.now()}`,
       role: 'user',
-      content: promptText,
+      content: displayPrompt,
       createdAt: Date.now(),
       mode,
+      images: imgsToSend.length > 0 ? imgsToSend : undefined,
     };
-    const nextHistory = [...messages, userMsg];
+
+    const nextHistory = options?.skipUserMessage ? priorMessages : [...priorMessages, userMsg];
     if (mode !== 'quiz') {
       setMessages(nextHistory);
-      setInput('');
-      if (composerRef.current) composerRef.current.style.height = 'auto';
+      if (!options?.skipUserMessage) {
+        setInput('');
+        setAttachedImages([]);
+        if (composerRef.current) composerRef.current.style.height = 'auto';
+      }
     }
     setBusy(true);
 
@@ -206,11 +305,12 @@ export function AiAssistantView({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          documentTitle: docTitle || 'Uploaded PDF',
-          documentText: docText.slice(0, 60000),
+          documentTitle: docTitle || undefined,
+          documentText: docText ? docText.slice(0, 60000) : '',
           mode,
-          prompt: promptText,
-          history: messages.slice(-6).map((m) => ({ role: m.role, content: m.content })),
+          prompt: displayPrompt,
+          images: imgsToSend.map((im) => ({ dataUrl: im.dataUrl, mimeType: im.mimeType })),
+          history: priorMessages.slice(-8).map((m) => ({ role: m.role, content: m.content })),
         }),
       });
       const rawText = await res.text();
@@ -231,7 +331,7 @@ export function AiAssistantView({
       if (data.type === 'quiz' && data.quiz) {
         setQuiz(data.quiz as GeneratedQuiz);
         setQuizAnswers({});
-        onNotify('success', 'Interactive quiz generated from your document.');
+        onNotify('success', 'Interactive quiz generated.');
       } else {
         const assistantMsg: ChatMessage = {
           id: `a_${Date.now()}`,
@@ -242,9 +342,8 @@ export function AiAssistantView({
         };
         const updated = [...nextHistory, assistantMsg];
         setMessages(updated);
-        if (selectedDocId) {
-          await saveChatHistory(selectedDocId, updated);
-        }
+        // Strip heavy image blobs from IndexedDB history if conversation is large? Keep small compressed thumbnails safely!
+        await saveChatHistory(storageKey, updated).catch(() => {});
       }
     } catch (err) {
       const errText = err instanceof Error ? err.message : 'Unable to reach AI assistant.';
@@ -265,11 +364,78 @@ export function AiAssistantView({
     }
   };
 
+  const handleCopy = async (id: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedId(id);
+      setTimeout(() => setCopiedId(null), 1600);
+      onNotify('success', 'Answer copied.');
+    } catch {
+      onNotify('error', 'Could not access clipboard.');
+    }
+  };
+
+  const handleShareText = async (text: string) => {
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: 'PDFLY AI Answer', text });
+        return;
+      } catch (err) {
+        if (err instanceof Error && err.name === 'AbortError') return;
+      }
+    }
+    await handleCopy(`share_${Date.now()}`, text);
+  };
+
+  const handleRegenerate = (assistantIdx: number) => {
+    if (busy) return;
+    // Locate preceding user prompt
+    let userIdx = assistantIdx - 1;
+    while (userIdx >= 0 && messages[userIdx].role !== 'user') userIdx--;
+    if (userIdx < 0) return;
+    const prevUser = messages[userIdx];
+    const baseMessages = messages.slice(0, userIdx + 1);
+    sendRequest(prevUser.mode || 'chat', prevUser.content, {
+      imagesOverride: prevUser.images || [],
+      baseMessages,
+      skipUserMessage: true,
+    });
+  };
+
+  const openSingleExport = (assistantIdx: number) => {
+    const answerMsg = messages[assistantIdx];
+    const prevMsg = messages[assistantIdx - 1];
+    const qText = prevMsg?.role === 'user' ? prevMsg.content : undefined;
+    const shortTitle = (qText || docTitle || 'PDFLY AI Solution')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 60);
+    setExportOptions({
+      title: shortTitle,
+      sourceDocTitle: docTitle || undefined,
+      entries: [{ question: qText, answer: answerMsg.content, timestamp: answerMsg.createdAt }],
+    });
+  };
+
+  const openFullConversationExport = () => {
+    setMenuOpen(false);
+    const entries = buildEntriesFromMessages(messages);
+    if (!entries.length) {
+      onNotify('info', 'No AI answers to export yet.');
+      return;
+    }
+    setExportOptions({
+      title: docTitle ? `${docTitle} — AI Notes` : 'PDFLY AI Conversation',
+      sourceDocTitle: docTitle || undefined,
+      entries,
+    });
+  };
+
   const clearHistory = async () => {
     setMessages([]);
     setQuiz(null);
     setMenuOpen(false);
-    if (selectedDocId) await saveChatHistory(selectedDocId, []);
+    await saveChatHistory(storageKey, []).catch(() => {});
   };
 
   const quizScore = quiz
@@ -277,19 +443,52 @@ export function AiAssistantView({
     : 0;
 
   const isEmptyState = messages.length === 0 && !quiz && !busy;
+  const hasDocContext = Boolean(docText || docTitle);
 
   return (
-    <div className="max-w-3xl mx-auto px-4 sm:px-6 flex flex-col h-[calc(100vh-52px-58px)] lg:h-screen animate-pdfly-in relative">
-      {/* Hidden PDF Uploader */}
+    <div
+      className="max-w-3xl mx-auto px-4 sm:px-6 flex flex-col h-[calc(100vh-52px-58px)] lg:h-screen animate-pdfly-in relative"
+      onDragOver={(e) => {
+        if (Array.from(e.dataTransfer.types).includes('Files')) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      }}
+      onDrop={async (e) => {
+        const files = Array.from(e.dataTransfer.files || []);
+        if (files.some((f) => f.type.startsWith('image/'))) {
+          e.preventDefault();
+          e.stopPropagation();
+          await handleAttachImages(files);
+        }
+      }}
+    >
+      {/* Hidden File Pickers */}
       <input
-        ref={uploadInputRef}
+        ref={uploadPdfRef}
         type="file"
         accept="application/pdf,.pdf"
-        onChange={handleDirectUpload}
+        onChange={handleDirectPdfUpload}
+        className="hidden"
+      />
+      <input
+        ref={uploadImgRef}
+        type="file"
+        accept="image/*"
+        multiple
+        onChange={handleImageInput}
+        className="hidden"
+      />
+      <input
+        ref={cameraImgRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        onChange={handleImageInput}
         className="hidden"
       />
 
-      {/* Top Header matching reference design */}
+      {/* Top Header matching reference screenshot */}
       <header className="flex items-center justify-between gap-3 py-4 border-b border-[#E5E7EB] dark:border-[#222730] shrink-0">
         <div className="flex items-center gap-3 min-w-0">
           <div className="w-10 h-10 rounded-xl bg-red-50 dark:bg-[#1E222A] border border-red-100 dark:border-[#2B313C] flex items-center justify-center shrink-0">
@@ -300,89 +499,119 @@ export function AiAssistantView({
               PDFLY AI
             </h1>
             <p className="text-xs text-[#6B7280] dark:text-[#9CA3AF] truncate">
-              Your intelligent document assistant
+              Your intelligent document & study assistant
             </p>
           </div>
         </div>
 
-        <div className="relative shrink-0">
-          <button
-            onClick={() => setMenuOpen((v) => !v)}
-            aria-label="Assistant options"
-            className="w-9 h-9 rounded-xl flex items-center justify-center text-[#6B7280] dark:text-[#9CA3AF] hover:bg-[#F3F4F6] dark:hover:bg-[#1E222A] transition-colors"
-          >
-            <MoreHorizontal className="w-5 h-5" />
-          </button>
-
-          {menuOpen && (
-            <>
-              <div className="fixed inset-0 z-20" onClick={() => setMenuOpen(false)} />
-              <div className="absolute right-0 mt-1.5 w-52 z-30 rounded-xl bg-white dark:bg-[#191D24] border border-[#E5E7EB] dark:border-[#2A303B] shadow-xl p-1.5 space-y-0.5 text-xs">
-                <button
-                  onClick={() => uploadInputRef.current?.click()}
-                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left hover:bg-[#F3F4F6] dark:hover:bg-[#232833]"
-                >
-                  <Upload className="w-3.5 h-3.5 text-[#DC2626]" />
-                  Upload another PDF
-                </button>
-                <button
-                  onClick={() => {
-                    setMenuOpen(false);
-                    sendRequest('math', 'Identify and explain any mathematical equations or formulas in this document step by step.');
-                  }}
-                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left hover:bg-[#F3F4F6] dark:hover:bg-[#232833]"
-                >
-                  <Sigma className="w-3.5 h-3.5 text-[#DC2626]" />
-                  Explain math & formulas
-                </button>
-                <button
-                  onClick={() => {
-                    setMenuOpen(false);
-                    sendRequest('quiz', 'Create a 5-question multiple-choice quiz based strictly on this document.');
-                  }}
-                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left hover:bg-[#F3F4F6] dark:hover:bg-[#232833]"
-                >
-                  <ListChecks className="w-3.5 h-3.5 text-[#DC2626]" />
-                  Create practice quiz
-                </button>
-                <button
-                  onClick={() => {
-                    setMenuOpen(false);
-                    sendRequest('extract', 'Extract key dates, names, numbers, action items, and main facts.');
-                  }}
-                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left hover:bg-[#F3F4F6] dark:hover:bg-[#232833]"
-                >
-                  <Table2 className="w-3.5 h-3.5 text-[#DC2626]" />
-                  Extract key details
-                </button>
-                {(messages.length > 0 || quiz) && (
-                  <>
-                    <div className="my-1 border-t border-[#E5E7EB] dark:border-[#2A303B]" />
-                    <button
-                      onClick={clearHistory}
-                      className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      New conversation
-                    </button>
-                  </>
-                )}
-              </div>
-            </>
+        <div className="flex items-center gap-1 shrink-0">
+          {messages.some((m) => m.role === 'assistant') && (
+            <button
+              onClick={openFullConversationExport}
+              title="Export full chat as A4 PDF"
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-red-50 dark:bg-[#231618] text-[#DC2626] dark:text-red-400 border border-red-100 dark:border-red-900/40 hover:bg-red-100 dark:hover:bg-red-950/50 transition-colors"
+            >
+              <FileDown className="w-3.5 h-3.5" />
+              Export Chat
+            </button>
           )}
+
+          <div className="relative">
+            <button
+              onClick={() => setMenuOpen((v) => !v)}
+              aria-label="Assistant options"
+              className="w-9 h-9 rounded-xl flex items-center justify-center text-[#6B7280] dark:text-[#9CA3AF] hover:bg-[#F3F4F6] dark:hover:bg-[#1E222A] transition-colors"
+            >
+              <MoreHorizontal className="w-5 h-5" />
+            </button>
+
+            {menuOpen && (
+              <>
+                <div className="fixed inset-0 z-20" onClick={() => setMenuOpen(false)} />
+                <div className="absolute right-0 mt-1.5 w-56 z-30 rounded-xl bg-white dark:bg-[#191D24] border border-[#E5E7EB] dark:border-[#2A303B] shadow-xl p-1.5 space-y-0.5 text-xs">
+                  <button
+                    onClick={() => uploadPdfRef.current?.click()}
+                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left hover:bg-[#F3F4F6] dark:hover:bg-[#232833]"
+                  >
+                    <Upload className="w-3.5 h-3.5 text-[#DC2626]" />
+                    Attach PDF document
+                  </button>
+                  <button
+                    onClick={() => {
+                      setMenuOpen(false);
+                      uploadImgRef.current?.click();
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left hover:bg-[#F3F4F6] dark:hover:bg-[#232833]"
+                  >
+                    <ImagePlus className="w-3.5 h-3.5 text-[#DC2626]" />
+                    Upload photo / homework
+                  </button>
+                  <button
+                    onClick={() => {
+                      setMenuOpen(false);
+                      sendRequest('math', 'Identify and solve any mathematical, physics, or chemistry problems step by step with formulas.');
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left hover:bg-[#F3F4F6] dark:hover:bg-[#232833]"
+                  >
+                    <Sigma className="w-3.5 h-3.5 text-[#DC2626]" />
+                    Step-by-step math & science
+                  </button>
+                  <button
+                    onClick={() => {
+                      setMenuOpen(false);
+                      sendRequest('quiz', 'Create a 5-question multiple-choice quiz based on this document or topic.');
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left hover:bg-[#F3F4F6] dark:hover:bg-[#232833]"
+                  >
+                    <ListChecks className="w-3.5 h-3.5 text-[#DC2626]" />
+                    Create practice quiz
+                  </button>
+                  <button
+                    onClick={() => {
+                      setMenuOpen(false);
+                      sendRequest('extract', 'Extract key dates, names, numbers, action items, and main facts.');
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left hover:bg-[#F3F4F6] dark:hover:bg-[#232833]"
+                  >
+                    <Table2 className="w-3.5 h-3.5 text-[#DC2626]" />
+                    Extract key details
+                  </button>
+                  {messages.some((m) => m.role === 'assistant') && (
+                    <>
+                      <div className="my-1 border-t border-[#E5E7EB] dark:border-[#2A303B]" />
+                      <button
+                        onClick={openFullConversationExport}
+                        className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left hover:bg-[#F3F4F6] dark:hover:bg-[#232833]"
+                      >
+                        <FileDown className="w-3.5 h-3.5 text-[#DC2626]" />
+                        Export conversation as PDF
+                      </button>
+                      <button
+                        onClick={clearHistory}
+                        className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        New conversation
+                      </button>
+                    </>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
         </div>
       </header>
 
-      {/* Main Scroll Area */}
+      {/* Scroll Area */}
       <div
         ref={scrollRef}
         onScroll={handleScroll}
         className="flex-1 min-h-0 overflow-y-auto py-5 space-y-5 relative"
       >
         {isEmptyState ? (
-          <div className="flex flex-col items-center justify-center min-h-full py-2 sm:py-6 space-y-7">
+          <div className="flex flex-col items-center justify-center min-h-full py-2 sm:py-5 space-y-6">
             {/* Hero Emblem + Question */}
-            <div className="text-center space-y-3.5">
+            <div className="text-center space-y-3">
               <div className="w-16 h-16 rounded-2xl bg-red-50 dark:bg-[#22262E] border border-red-100 dark:border-[#2F3541] flex items-center justify-center mx-auto shadow-xs">
                 <FileText className="w-7 h-7 text-[#DC2626] dark:text-[#F3F4F6]" />
               </div>
@@ -391,7 +620,7 @@ export function AiAssistantView({
                   What would you like to do?
                 </h2>
                 <p className="text-sm text-[#6B7280] dark:text-[#9CA3AF]">
-                  Ask questions, understand documents or create something new.
+                  Ask anything, snap handwritten questions, or analyze any PDF.
                 </p>
               </div>
             </div>
@@ -400,7 +629,13 @@ export function AiAssistantView({
             <div className="grid grid-cols-2 gap-3 w-full">
               <button
                 disabled={busy || extracting}
-                onClick={() => sendRequest('summarize', 'Provide a clear summary and key points of this document.')}
+                onClick={() => {
+                  if (!hasDocContext) {
+                    uploadPdfRef.current?.click();
+                    return;
+                  }
+                  sendRequest('summarize', 'Provide a clear summary and key points of this document.');
+                }}
                 className="btn-tactile text-left p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#191D24] border border-[#E5E7EB] dark:border-[#282E38] hover:border-[#DC2626]/50 dark:hover:border-[#3F4756] surface-card space-y-3 disabled:opacity-50"
               >
                 <FileText className="w-5 h-5 text-[#DC2626] dark:text-[#E5E7EB]" />
@@ -409,14 +644,21 @@ export function AiAssistantView({
                     Summarise PDF
                   </div>
                   <div className="text-xs text-[#6B7280] dark:text-[#9CA3AF] mt-0.5">
-                    Get key points
+                    {hasDocContext ? 'Get key points' : 'Attach a PDF to start'}
                   </div>
                 </div>
               </button>
 
               <button
                 disabled={busy || extracting}
-                onClick={() => sendRequest('explain', 'Explain the most difficult concepts in this document in clear, simple terms.')}
+                onClick={() => {
+                  if (!hasDocContext) {
+                    setInput('Explain this topic in simple terms: ');
+                    composerRef.current?.focus();
+                    return;
+                  }
+                  sendRequest('explain', 'Explain the most difficult concepts in this document in clear, simple terms.');
+                }}
                 className="btn-tactile text-left p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#191D24] border border-[#E5E7EB] dark:border-[#282E38] hover:border-[#DC2626]/50 dark:hover:border-[#3F4756] surface-card space-y-3 disabled:opacity-50"
               >
                 <BookOpen className="w-5 h-5 text-[#DC2626] dark:text-[#E5E7EB]" />
@@ -452,7 +694,14 @@ export function AiAssistantView({
 
               <button
                 disabled={busy || extracting}
-                onClick={() => sendRequest('study_notes', 'Create structured, exam-ready study notes from this document.')}
+                onClick={() => {
+                  if (!hasDocContext) {
+                    setInput('Create structured study notes on: ');
+                    composerRef.current?.focus();
+                    return;
+                  }
+                  sendRequest('study_notes', 'Create structured, exam-ready study notes from this document.');
+                }}
                 className="btn-tactile text-left p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#191D24] border border-[#E5E7EB] dark:border-[#282E38] hover:border-[#DC2626]/50 dark:hover:border-[#3F4756] surface-card space-y-3 disabled:opacity-50"
               >
                 <GraduationCap className="w-5 h-5 text-[#DC2626] dark:text-[#E5E7EB]" />
@@ -485,9 +734,20 @@ export function AiAssistantView({
                   {TRANSLATE_LANGUAGES.map((lang) => (
                     <button
                       key={lang}
-                      onClick={() =>
-                        sendRequest('translate', `Translate this document clearly into ${lang}.`)
-                      }
+                      onClick={() => {
+                        if (!hasDocContext && !input.trim()) {
+                          setInput(`Translate the following into ${lang}:\n`);
+                          setTranslateOpen(false);
+                          composerRef.current?.focus();
+                          return;
+                        }
+                        sendRequest(
+                          'translate',
+                          hasDocContext
+                            ? `Translate this document clearly into ${lang}.`
+                            : `Translate the following into ${lang}:\n${input.trim()}`
+                        );
+                      }}
                       className="px-3 py-2 text-xs font-medium text-left rounded-xl bg-[#F9FAFB] dark:bg-[#12151B] border border-[#E5E7EB] dark:border-[#2A303B] hover:border-[#DC2626] hover:text-[#DC2626] transition-colors"
                     >
                       {lang}
@@ -497,18 +757,34 @@ export function AiAssistantView({
               </div>
             )}
 
-            {/* Suggested Prompts List matching screenshot */}
+            {/* Suggested Prompts */}
             <div className="w-full space-y-2.5">
               <div className="text-[11px] font-semibold tracking-[0.06em] uppercase text-[#6B7280] dark:text-[#9CA3AF] px-1">
                 Suggested Prompts
               </div>
-              <div className="space-y-2.5">
+              <div className="space-y-2">
                 {SUGGESTED_PROMPTS.map((item) => (
                   <button
                     key={item.label}
                     disabled={busy || extracting}
-                    onClick={() => sendRequest(item.mode, item.label)}
-                    className="w-full text-left px-4 py-3.5 rounded-2xl bg-white dark:bg-[#15181F] border border-[#E5E7EB] dark:border-[#282E38] hover:border-[#DC2626]/50 dark:hover:border-[#3F4756] text-sm font-medium text-[#111827] dark:text-[#F3F4F6] transition-colors disabled:opacity-50"
+                    onClick={() => {
+                      if (item.mode === 'math') {
+                        setInput('Solve step by step: ');
+                        composerRef.current?.focus();
+                        return;
+                      }
+                      if (!hasDocContext) {
+                        setInput(
+                          item.mode === 'explain'
+                            ? 'Explain in simple terms: '
+                            : 'Find the most important points about: '
+                        );
+                        composerRef.current?.focus();
+                        return;
+                      }
+                      sendRequest(item.mode, item.label);
+                    }}
+                    className="w-full text-left px-4 py-3 rounded-2xl bg-white dark:bg-[#15181F] border border-[#E5E7EB] dark:border-[#282E38] hover:border-[#DC2626]/50 dark:hover:border-[#3F4756] text-sm font-medium text-[#111827] dark:text-[#F3F4F6] transition-colors disabled:opacity-50"
                   >
                     {item.label}
                   </button>
@@ -517,27 +793,78 @@ export function AiAssistantView({
             </div>
           </div>
         ) : (
-          <div className="space-y-4">
-            {messages.map((msg) => (
+          <div className="space-y-5">
+            {messages.map((msg, idx) => (
               <div
                 key={msg.id}
-                className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
+                className={`flex flex-col ${msg.role === 'user' ? 'items-end' : 'items-start'}`}
               >
                 <div
-                  className={`max-w-[88%] rounded-2xl px-4 py-3 text-sm leading-relaxed ${
+                  className={`max-w-[90%] sm:max-w-[85%] rounded-2xl px-4 py-3 text-sm leading-relaxed space-y-2 ${
                     msg.role === 'user'
                       ? 'bg-[#DC2626] text-white'
                       : 'bg-white dark:bg-[#191D24] border border-[#E5E7EB] dark:border-[#282E38] text-[#111827] dark:text-[#F3F4F6] surface-card'
                   }`}
                 >
+                  {msg.images && msg.images.length > 0 && (
+                    <div className="flex flex-wrap gap-2">
+                      {msg.images.map((im, iIdx) => (
+                        <img
+                          key={iIdx}
+                          src={im.dataUrl}
+                          alt={im.name || `Attached image ${iIdx + 1}`}
+                          className="max-h-48 max-w-full rounded-xl border border-white/20 object-contain bg-white"
+                        />
+                      ))}
+                    </div>
+                  )}
                   {msg.role === 'assistant' ? (
-                    <div className="prose prose-sm dark:prose-invert max-w-none [&_h1]:text-base [&_h2]:text-sm [&_h3]:text-sm [&_p]:my-1.5 [&_ul]:my-1.5 [&_ul]:list-disc [&_ul]:pl-4 [&_ol]:list-decimal [&_ol]:pl-4 [&_strong]:font-semibold">
-                      <ReactMarkdown>{msg.content}</ReactMarkdown>
+                    <div className="prose prose-sm dark:prose-invert max-w-none [&_h1]:text-base [&_h2]:text-sm [&_h3]:text-sm [&_p]:my-1.5 [&_ul]:my-1.5 [&_ul]:list-disc [&_ul]:pl-4 [&_ol]:list-decimal [&_ol]:pl-4 [&_strong]:font-semibold [&_code]:text-xs [&_code]:bg-[#F3F4F6] dark:[&_code]:bg-[#12151B] [&_code]:px-1 [&_code]:py-0.5 [&_code]:rounded [&_pre]:overflow-x-auto [&_pre]:bg-[#F3F4F6] dark:[&_pre]:bg-[#12151B] [&_pre]:p-3 [&_pre]:rounded-lg">
+                      <ReactMarkdown>{formatReadableMath(msg.content)}</ReactMarkdown>
                     </div>
                   ) : (
                     <div className="whitespace-pre-wrap">{msg.content}</div>
                   )}
                 </div>
+
+                {/* Per-Response Actions: Copy, Regenerate, Share, Export as PDF */}
+                {msg.role === 'assistant' && !msg.content.startsWith('**Error:**') && (
+                  <div className="flex flex-wrap items-center gap-1 mt-1.5 px-1">
+                    <button
+                      onClick={() => handleCopy(msg.id, msg.content)}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium text-[#6B7280] dark:text-[#9CA3AF] hover:bg-[#F3F4F6] dark:hover:bg-[#1E222A] hover:text-[#111827] dark:hover:text-white transition-colors"
+                    >
+                      {copiedId === msg.id ? (
+                        <Check className="w-3 h-3 text-emerald-600" />
+                      ) : (
+                        <Copy className="w-3 h-3" />
+                      )}
+                      {copiedId === msg.id ? 'Copied' : 'Copy'}
+                    </button>
+                    <button
+                      disabled={busy}
+                      onClick={() => handleRegenerate(idx)}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium text-[#6B7280] dark:text-[#9CA3AF] hover:bg-[#F3F4F6] dark:hover:bg-[#1E222A] hover:text-[#111827] dark:hover:text-white transition-colors disabled:opacity-40"
+                    >
+                      <RefreshCw className="w-3 h-3" />
+                      Regenerate
+                    </button>
+                    <button
+                      onClick={() => handleShareText(msg.content)}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium text-[#6B7280] dark:text-[#9CA3AF] hover:bg-[#F3F4F6] dark:hover:bg-[#1E222A] hover:text-[#111827] dark:hover:text-white transition-colors"
+                    >
+                      <Share2 className="w-3 h-3" />
+                      Share
+                    </button>
+                    <button
+                      onClick={() => openSingleExport(idx)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold text-[#DC2626] dark:text-red-400 bg-red-50/70 dark:bg-red-950/30 hover:bg-red-100 dark:hover:bg-red-950/50 transition-colors"
+                    >
+                      <FileDown className="w-3 h-3" />
+                      Export as PDF
+                    </button>
+                  </div>
+                )}
               </div>
             ))}
 
@@ -608,27 +935,50 @@ export function AiAssistantView({
         )}
       </div>
 
-      {/* Floating Scroll-to-Bottom Arrow matching screenshot */}
+      {/* Floating Scroll-to-Bottom Arrow */}
       {showScrollDown && (
         <button
           onClick={() => scrollToBottom('smooth')}
           aria-label="Scroll to bottom"
-          className="absolute left-1/2 -translate-x-1/2 bottom-[112px] lg:bottom-[118px] z-10 w-10 h-10 rounded-full bg-white dark:bg-[#2A2F3A] border border-[#E5E7EB] dark:border-[#3A414F] text-[#111827] dark:text-white shadow-lg flex items-center justify-center hover:scale-105 transition-transform"
+          className="absolute left-1/2 -translate-x-1/2 bottom-[118px] lg:bottom-[124px] z-10 w-10 h-10 rounded-full bg-white dark:bg-[#2A2F3A] border border-[#E5E7EB] dark:border-[#3A414F] text-[#111827] dark:text-white shadow-lg flex items-center justify-center hover:scale-105 transition-transform"
         >
           <ArrowDown className="w-4 h-4" />
         </button>
       )}
 
-      {/* Elevated Rounded Composer Card matching screenshot */}
+      {/* Elevated Rounded Composer Card */}
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          if (!input.trim() || busy || extracting) return;
-          sendRequest('chat', input.trim());
+          if ((!input.trim() && attachedImages.length === 0) || busy || extracting) return;
+          sendRequest('chat', input);
         }}
         className="shrink-0 pb-3 lg:pb-4 pt-1"
       >
-        <div className="rounded-3xl bg-white dark:bg-[#1E222A] border border-[#E5E7EB] dark:border-[#2C323E] shadow-[0_8px_28px_-12px_rgba(15,23,42,0.16)] px-4 pt-3.5 pb-2.5 space-y-2.5 focus-within:border-[#DC2626]/60 transition-colors">
+        <div className="rounded-3xl bg-white dark:bg-[#1E222A] border border-[#E5E7EB] dark:border-[#2C323E] shadow-[0_8px_28px_-12px_rgba(15,23,42,0.16)] px-4 pt-3 pb-2.5 space-y-2.5 focus-within:border-[#DC2626]/60 transition-colors">
+          {/* Attached Image Preview Strip */}
+          {attachedImages.length > 0 && (
+            <div className="flex flex-wrap gap-2">
+              {attachedImages.map((im, idx) => (
+                <div key={idx} className="relative group">
+                  <img
+                    src={im.dataUrl}
+                    alt={im.name || `Image ${idx + 1}`}
+                    className="h-14 w-14 object-cover rounded-xl border border-[#E5E7EB] dark:border-[#2C323E]"
+                  />
+                  <button
+                    type="button"
+                    aria-label="Remove image"
+                    onClick={() => setAttachedImages((prev) => prev.filter((_, i) => i !== idx))}
+                    className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-[#111827] text-white flex items-center justify-center shadow"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
           <textarea
             ref={composerRef}
             rows={1}
@@ -638,39 +988,72 @@ export function AiAssistantView({
               e.target.style.height = 'auto';
               e.target.style.height = `${Math.min(e.target.scrollHeight, 120)}px`;
             }}
+            onPaste={async (e) => {
+              const items = Array.from(e.clipboardData.items || []);
+              const imgFiles = items
+                .filter((it) => it.kind === 'file' && it.type.startsWith('image/'))
+                .map((it) => it.getAsFile())
+                .filter((f): f is File => Boolean(f));
+              if (imgFiles.length) await handleAttachImages(imgFiles);
+            }}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault();
-                if (input.trim() && !busy && !extracting) {
-                  sendRequest('chat', input.trim());
+                if ((input.trim() || attachedImages.length > 0) && !busy && !extracting) {
+                  sendRequest('chat', input);
                 }
               }
             }}
-            placeholder="Ask PDFLY anything..."
+            placeholder="Ask PDFLY anything or attach a photo / PDF..."
             className="w-full resize-none bg-transparent text-sm text-[#111827] dark:text-[#F9FAFB] placeholder:text-[#9CA3AF] focus:outline-none leading-relaxed max-h-[120px]"
           />
 
           <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0 flex-1">
+            <div className="flex items-center gap-1 min-w-0 flex-1">
               <button
                 type="button"
-                onClick={() => uploadInputRef.current?.click()}
+                onClick={() => uploadPdfRef.current?.click()}
                 title="Attach PDF"
                 aria-label="Attach PDF"
                 className="w-8 h-8 rounded-full flex items-center justify-center text-[#6B7280] dark:text-[#9CA3AF] hover:bg-[#F3F4F6] dark:hover:bg-[#2A303B] hover:text-[#DC2626] shrink-0 transition-colors"
               >
                 <Paperclip className="w-4 h-4" />
               </button>
+              <button
+                type="button"
+                onClick={() => uploadImgRef.current?.click()}
+                title="Attach photo / handwritten question"
+                aria-label="Attach image"
+                className="w-8 h-8 rounded-full flex items-center justify-center text-[#6B7280] dark:text-[#9CA3AF] hover:bg-[#F3F4F6] dark:hover:bg-[#2A303B] hover:text-[#DC2626] shrink-0 transition-colors"
+              >
+                <ImagePlus className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => cameraImgRef.current?.click()}
+                title="Take photo of question"
+                aria-label="Camera photo"
+                className="sm:hidden w-8 h-8 rounded-full flex items-center justify-center text-[#6B7280] dark:text-[#9CA3AF] hover:bg-[#F3F4F6] dark:hover:bg-[#2A303B] hover:text-[#DC2626] shrink-0 transition-colors"
+              >
+                <Camera className="w-4 h-4" />
+              </button>
 
               {activeDocs.length > 0 ? (
-                <div className="flex items-center gap-1.5 min-w-0 max-w-[230px] sm:max-w-xs px-2.5 py-1 rounded-full bg-[#F3F4F6] dark:bg-[#14171D] border border-[#E5E7EB] dark:border-[#2B313D]">
-                  <PdfFileIcon className="w-4 h-4 shrink-0" />
+                <div className="flex items-center gap-1.5 min-w-0 max-w-[180px] sm:max-w-[240px] px-2 py-1 ml-1 rounded-full bg-[#F3F4F6] dark:bg-[#14171D] border border-[#E5E7EB] dark:border-[#2B313D]">
+                  {selectedDocId ? (
+                    <PdfFileIcon className="w-4 h-4 shrink-0" />
+                  ) : (
+                    <Sparkles className="w-3.5 h-3.5 text-[#DC2626] shrink-0" />
+                  )}
                   <select
                     value={selectedDocId}
                     onChange={(e) => setSelectedDocId(e.target.value)}
-                    aria-label="Select active PDF"
+                    aria-label="Choose context mode"
                     className="min-w-0 flex-1 bg-transparent text-[11px] font-medium text-[#374151] dark:text-[#D1D5DB] focus:outline-none truncate"
                   >
+                    <option value="" className="dark:bg-[#191D24]">
+                      General AI (no PDF)
+                    </option>
                     {activeDocs.map((d) => (
                       <option key={d.id} value={d.id} className="dark:bg-[#191D24]">
                         {d.title}
@@ -680,23 +1063,33 @@ export function AiAssistantView({
                 </div>
               ) : (
                 docTitle && (
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#F3F4F6] dark:bg-[#14171D] text-[11px] font-medium truncate max-w-[200px]">
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 ml-1 rounded-full bg-[#F3F4F6] dark:bg-[#14171D] text-[11px] font-medium truncate max-w-[180px]">
                     <PdfFileIcon className="w-4 h-4 shrink-0" />
                     <span className="truncate">{docTitle}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDocTitle('');
+                        setDocText('');
+                      }}
+                      className="text-[#6B7280] hover:text-[#DC2626]"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
                   </span>
                 )
               )}
 
               {extracting && (
-                <span className="text-[11px] text-[#6B7280] whitespace-nowrap hidden sm:inline">
-                  Indexing...
+                <span className="text-[11px] text-[#6B7280] whitespace-nowrap hidden sm:inline ml-1">
+                  Reading...
                 </span>
               )}
             </div>
 
             <button
               type="submit"
-              disabled={busy || !input.trim() || extracting}
+              disabled={busy || (!input.trim() && attachedImages.length === 0) || extracting}
               aria-label="Send message"
               className="w-9 h-9 rounded-full bg-[#DC2626] hover:bg-[#B91C1C] disabled:bg-[#E5E7EB] dark:disabled:bg-[#2F3542] text-white disabled:text-[#9CA3AF] flex items-center justify-center shrink-0 transition-colors"
             >
@@ -705,6 +1098,19 @@ export function AiAssistantView({
           </div>
         </div>
       </form>
+
+      {/* Professional A4 PDF Preview & Export Modal */}
+      <AiPdfPreviewModal
+        open={Boolean(exportOptions)}
+        onClose={() => setExportOptions(null)}
+        exportOptions={exportOptions}
+        onSaveToLibrary={async (pdfTitle, bytes) => {
+          const rec = await onSaveNewPdf(pdfTitle, bytes, 'created');
+          onNotify('success', `Saved "${rec.title}" to your library.`);
+          onOpenDocumentInReader(rec);
+        }}
+        onNotify={onNotify}
+      />
     </div>
   );
 }

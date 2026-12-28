@@ -12,6 +12,8 @@ import {
   MoveDown,
   MoveUp,
   RotateCcw,
+  RotateCw,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
   Upload,
@@ -23,7 +25,16 @@ import {
   ocrPagesToCleanTextPdf,
   type OcrLineBox,
 } from '../lib/pdfTools';
+import { createZipBlob } from '../lib/pdfConverters';
 import { downloadBytes } from '../lib/pdfEngine';
+import {
+  detectQuadCorners,
+  loadHtmlImage,
+  processScanPage,
+  type QuadCorners,
+  type ScanFilterMode,
+} from '../lib/scanProcessor';
+import { CornerCropModal } from './CornerCropModal';
 import type { PdfDocumentRecord } from '../types/pdf';
 
 interface ScannedPage {
@@ -32,8 +43,11 @@ interface ScannedPage {
   processedUrl: string;
   imgWidth: number;
   imgHeight: number;
-  filter: 'original' | 'enhance' | 'bw';
-  bounds: { left: number; top: number; right: number; bottom: number }; // 0..1 normalized
+  filter: ScanFilterMode;
+  corners: QuadCorners;
+  rotation: number; // 0 | 90 | 180 | 270
+  brightness: number; // -50..50
+  contrast: number; // -50..50
   ocrText: string;
   ocrLines: OcrLineBox[];
   ocrStatus: 'idle' | 'scanning' | 'done' | 'error';
@@ -47,127 +61,21 @@ interface ScanOcrViewProps {
 
 type OutputMode = 'text-pdf' | 'searchable-scan';
 
-/**
- * Lightweight luminance-gradient bounding box detector that locates the
- * primary paper/document rectangle against a darker background.
- */
-function detectDocumentBounds(img: HTMLImageElement): {
-  left: number;
-  top: number;
-  right: number;
-  bottom: number;
-} {
-  const sampleW = 160;
-  const scale = sampleW / Math.max(img.naturalWidth, 1);
-  const sampleH = Math.max(40, Math.round(img.naturalHeight * scale));
-  const c = document.createElement('canvas');
-  c.width = sampleW;
-  c.height = sampleH;
-  const ctx = c.getContext('2d');
-  if (!ctx) return { left: 0.03, top: 0.03, right: 0.97, bottom: 0.97 };
-  ctx.drawImage(img, 0, 0, sampleW, sampleH);
-  const data = ctx.getImageData(0, 0, sampleW, sampleH).data;
+const FILTER_OPTIONS: Array<{ id: ScanFilterMode; label: string }> = [
+  { id: 'original', label: 'Original' },
+  { id: 'enhance', label: 'Enhanced' },
+  { id: 'magic', label: 'Magic Color' },
+  { id: 'bw', label: 'B&W Scan' },
+  { id: 'grayscale', label: 'Grayscale' },
+];
 
-  const lum = new Float32Array(sampleW * sampleH);
-  let sum = 0;
-  for (let i = 0; i < sampleW * sampleH; i++) {
-    const g = 0.299 * data[i * 4] + 0.587 * data[i * 4 + 1] + 0.114 * data[i * 4 + 2];
-    lum[i] = g;
-    sum += g;
-  }
-  const mean = sum / lum.length;
-  const threshold = Math.max(105, mean * 1.04);
-
-  const rowBright = new Float32Array(sampleH);
-  const colBright = new Float32Array(sampleW);
-  for (let y = 0; y < sampleH; y++) {
-    for (let x = 0; x < sampleW; x++) {
-      if (lum[y * sampleW + x] > threshold) {
-        rowBright[y] += 1 / sampleW;
-        colBright[x] += 1 / sampleH;
-      }
-    }
-  }
-
-  let top = 0;
-  while (top < sampleH * 0.28 && rowBright[top] < 0.22) top++;
-  let bottom = sampleH - 1;
-  while (bottom > sampleH * 0.72 && rowBright[bottom] < 0.22) bottom--;
-  let left = 0;
-  while (left < sampleW * 0.28 && colBright[left] < 0.22) left++;
-  let right = sampleW - 1;
-  while (right > sampleW * 0.72 && colBright[right] < 0.22) right--;
-
-  const pad = 0.015;
-  const l = Math.max(0, left / sampleW - pad);
-  const t = Math.max(0, top / sampleH - pad);
-  const r = Math.min(1, right / sampleW + pad);
-  const b = Math.min(1, bottom / sampleH + pad);
-  if (r - l < 0.35 || b - t < 0.35) {
-    return { left: 0.02, top: 0.02, right: 0.98, bottom: 0.98 };
-  }
-  return { left: l, top: t, right: r, bottom: b };
-}
-
-async function applyCropAndFilter(
-  dataUrl: string,
-  bounds: { left: number; top: number; right: number; bottom: number },
-  filter: 'original' | 'enhance' | 'bw'
-): Promise<{ dataUrl: string; width: number; height: number }> {
-  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-    const el = new Image();
-    el.onload = () => resolve(el);
-    el.onerror = () => reject(new Error('Failed to load scan image.'));
-    el.src = dataUrl;
-  });
-
-  const sx = Math.floor(bounds.left * img.naturalWidth);
-  const sy = Math.floor(bounds.top * img.naturalHeight);
-  const sw = Math.max(20, Math.floor((bounds.right - bounds.left) * img.naturalWidth));
-  const sh = Math.max(20, Math.floor((bounds.bottom - bounds.top) * img.naturalHeight));
-
-  const maxDim = 1800;
-  const scale = Math.min(1, maxDim / Math.max(sw, sh));
-  const c = document.createElement('canvas');
-  c.width = Math.max(1, Math.floor(sw * scale));
-  c.height = Math.max(1, Math.floor(sh * scale));
-  const ctx = c.getContext('2d');
-  if (!ctx) return { dataUrl, width: img.naturalWidth, height: img.naturalHeight };
-  ctx.drawImage(img, sx, sy, sw, sh, 0, 0, c.width, c.height);
-
-  if (filter !== 'original') {
-    const imageData = ctx.getImageData(0, 0, c.width, c.height);
-    const d = imageData.data;
-    for (let i = 0; i < d.length; i += 4) {
-      if (filter === 'bw') {
-        const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-        // Clean document scan binarization: pushes light paper to pure white
-        const v = lum > 158 ? 255 : lum < 96 ? 12 : Math.round(((lum - 96) / 62) * 243 + 12);
-        d[i] = v;
-        d[i + 1] = v;
-        d[i + 2] = v;
-      } else {
-        // Crisp color scan boost: brightens paper background while keeping ink sharp
-        d[i] = Math.min(255, Math.max(0, (d[i] - 128) * 1.24 + 146));
-        d[i + 1] = Math.min(255, Math.max(0, (d[i + 1] - 128) * 1.24 + 146));
-        d[i + 2] = Math.min(255, Math.max(0, (d[i + 2] - 128) * 1.24 + 146));
-      }
-    }
-    ctx.putImageData(imageData, 0, 0);
-  }
-
-  return { dataUrl: c.toDataURL('image/jpeg', 0.88), width: c.width, height: c.height };
-}
-
-function extractOcrLinesFromResult(
-  data: unknown,
-  imgW: number,
-  imgH: number
-): OcrLineBox[] {
+function extractOcrLinesFromResult(data: unknown, imgW: number, imgH: number): OcrLineBox[] {
   const result: OcrLineBox[] = [];
   if (!data || typeof data !== 'object') return result;
 
-  const rawLines = (data as { lines?: Array<{ text?: string; bbox?: { x0: number; y0: number; x1: number; y1: number } }> }).lines;
+  const rawLines = (
+    data as { lines?: Array<{ text?: string; bbox?: { x0: number; y0: number; x1: number; y1: number } }> }
+  ).lines;
   if (Array.isArray(rawLines) && rawLines.length > 0) {
     for (const line of rawLines) {
       if (line?.text?.trim() && line.bbox) {
@@ -177,14 +85,15 @@ function extractOcrLinesFromResult(
     return result;
   }
 
-  // Fallback for Tesseract v7 nested blocks -> paragraphs -> lines
-  const blocks = (data as {
-    blocks?: Array<{
-      paragraphs?: Array<{
-        lines?: Array<{ text?: string; bbox?: { x0: number; y0: number; x1: number; y1: number } }>;
+  const blocks = (
+    data as {
+      blocks?: Array<{
+        paragraphs?: Array<{
+          lines?: Array<{ text?: string; bbox?: { x0: number; y0: number; x1: number; y1: number } }>;
+        }>;
       }>;
-    }>;
-  }).blocks;
+    }
+  ).blocks;
   if (Array.isArray(blocks)) {
     for (const block of blocks) {
       for (const para of block.paragraphs || []) {
@@ -199,16 +108,26 @@ function extractOcrLinesFromResult(
   return result;
 }
 
+function dataUrlToBytes(dataUrl: string): Uint8Array {
+  const base64 = dataUrl.split(',')[1] || '';
+  const bin = atob(base64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+
 export function ScanOcrView({ onSaveNewPdf, onOpenDocumentInReader, onNotify }: ScanOcrViewProps) {
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraError, setCameraError] = useState('');
   const [pages, setPages] = useState<ScannedPage[]>([]);
   const [docTitle, setDocTitle] = useState('Scanned Document');
-  const [outputMode, setOutputMode] = useState<OutputMode>('text-pdf');
+  const [outputMode, setOutputMode] = useState<OutputMode>('searchable-scan');
   const [autoOcr, setAutoOcr] = useState(true);
   const [ocrProgress, setOcrProgress] = useState<string>('');
   const [busy, setBusy] = useState(false);
   const [dragging, setDragging] = useState(false);
+  const [adjustOpenId, setAdjustOpenId] = useState<string | null>(null);
+  const [croppingPageId, setCroppingPageId] = useState<string | null>(null);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -250,7 +169,7 @@ export function ScanOcrView({ onSaveNewPdf, onOpenDocumentInReader, onNotify }: 
     [getWorker]
   );
 
-  // Automatically extract real text for newly scanned pages when Auto-OCR is on
+  // Auto-OCR newly captured pages
   useEffect(() => {
     if (!autoOcr || ocrQueueBusyRef.current) return;
     const nextPage = pages.find((p) => p.ocrStatus === 'idle');
@@ -299,21 +218,19 @@ export function ScanOcrView({ onSaveNewPdf, onOpenDocumentInReader, onNotify }: 
     } catch (err) {
       setCameraError(
         err instanceof Error
-          ? `${err.message} — use "Take Photo" or "Upload Image" below instead.`
-          : 'Camera access unavailable. Use "Take Photo" or "Upload Image" below instead.'
+          ? `${err.message} — use "Take Photo" or "Import Gallery" below instead.`
+          : 'Camera access unavailable. Use "Take Photo" or "Import Gallery" below instead.'
       );
     }
   };
 
-  const ingestImageUrl = async (originalUrl: string, defaultFilter: 'enhance' | 'bw' = 'enhance'): Promise<ScannedPage> => {
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const el = new Image();
-      el.onload = () => resolve(el);
-      el.onerror = () => reject(new Error('Could not decode captured image.'));
-      el.src = originalUrl;
-    });
-    const bounds = detectDocumentBounds(img);
-    const processed = await applyCropAndFilter(originalUrl, bounds, defaultFilter);
+  const ingestImageUrl = async (
+    originalUrl: string,
+    defaultFilter: ScanFilterMode = 'enhance'
+  ): Promise<ScannedPage> => {
+    const img = await loadHtmlImage(originalUrl);
+    const corners = detectQuadCorners(img);
+    const processed = await processScanPage(originalUrl, corners, 0, defaultFilter, 0, 0);
     const newPage: ScannedPage = {
       id: `scan_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       originalUrl,
@@ -321,13 +238,56 @@ export function ScanOcrView({ onSaveNewPdf, onOpenDocumentInReader, onNotify }: 
       imgWidth: processed.width,
       imgHeight: processed.height,
       filter: defaultFilter,
-      bounds,
+      corners,
+      rotation: 0,
+      brightness: 0,
+      contrast: 0,
       ocrText: '',
       ocrLines: [],
       ocrStatus: 'idle',
     };
     setPages((prev) => [...prev, newPage]);
     return newPage;
+  };
+
+  const reprocessPage = async (id: string, patch: Partial<Pick<ScannedPage, 'filter' | 'corners' | 'rotation' | 'brightness' | 'contrast'>>) => {
+    const page = pages.find((p) => p.id === id);
+    if (!page) return;
+    const nextFilter = patch.filter ?? page.filter;
+    const nextCorners = patch.corners ?? page.corners;
+    const nextRotation = patch.rotation ?? page.rotation;
+    const nextBrightness = patch.brightness ?? page.brightness;
+    const nextContrast = patch.contrast ?? page.contrast;
+
+    const processed = await processScanPage(
+      page.originalUrl,
+      nextCorners,
+      nextRotation,
+      nextFilter,
+      nextBrightness,
+      nextContrast
+    );
+
+    const geometryChanged = patch.corners !== undefined || patch.rotation !== undefined;
+
+    setPages((prev) =>
+      prev.map((p) =>
+        p.id === id
+          ? {
+              ...p,
+              filter: nextFilter,
+              corners: nextCorners,
+              rotation: nextRotation,
+              brightness: nextBrightness,
+              contrast: nextContrast,
+              processedUrl: processed.dataUrl,
+              imgWidth: processed.width,
+              imgHeight: processed.height,
+              ocrStatus: geometryChanged ? 'idle' : p.ocrStatus,
+            }
+          : p
+      )
+    );
   };
 
   const captureFrame = async (convertImmediately = false) => {
@@ -343,11 +303,10 @@ export function ScanOcrView({ onSaveNewPdf, onOpenDocumentInReader, onNotify }: 
 
     if (!convertImmediately) {
       await ingestImageUrl(url);
-      onNotify('info', 'Page captured — reading text automatically.');
+      onNotify('info', 'Page captured, straightened, and shadow-cleaned.');
       return;
     }
 
-    // One-tap: Capture → Extract Real Text → Build Real PDF → Save & Open!
     setBusy(true);
     try {
       stopCamera();
@@ -358,7 +317,7 @@ export function ScanOcrView({ onSaveNewPdf, onOpenDocumentInReader, onNotify }: 
         prev.map((p) => (p.id === page.id ? { ...p, ocrText: text, ocrLines: lines, ocrStatus: 'done' } : p))
       );
 
-      setOcrProgress('Creating real PDF document...');
+      setOcrProgress('Building PDF...');
       const title = docTitle.trim() || `Scan_${new Date().toISOString().slice(0, 10)}`;
       const pdfBytes =
         outputMode === 'text-pdf' && text.trim().length > 0
@@ -367,12 +326,7 @@ export function ScanOcrView({ onSaveNewPdf, onOpenDocumentInReader, onNotify }: 
 
       const saved = await onSaveNewPdf(title, pdfBytes, 'scanned');
       downloadBytes(pdfBytes, `${title.replace(/[^\w\- ]/g, '_')}.pdf`);
-      onNotify(
-        'success',
-        outputMode === 'text-pdf' && text.trim().length > 0
-          ? 'Converted scan to a clean text PDF!'
-          : 'Created searchable A4 PDF from your scan!'
-      );
+      onNotify('success', 'Scanned PDF created, saved, and downloaded!');
       setOcrProgress('');
       onOpenDocumentInReader(saved);
     } catch (err) {
@@ -384,9 +338,11 @@ export function ScanOcrView({ onSaveNewPdf, onOpenDocumentInReader, onNotify }: 
   };
 
   const ingestFiles = async (files: File[]) => {
-    const images = files.filter((f) => f.type.startsWith('image/') || /\.(jpg|jpeg|png|webp|bmp|heic)$/i.test(f.name));
+    const images = files.filter(
+      (f) => f.type.startsWith('image/') || /\.(jpg|jpeg|png|webp|bmp|heic)$/i.test(f.name)
+    );
     if (!images.length) {
-      onNotify('info', 'Drop or choose image files (JPG, PNG, WebP) to scan into a PDF.');
+      onNotify('info', 'Choose JPG, PNG, or WebP images to scan.');
       return;
     }
     if (pages.length === 0 && images.length === 1) {
@@ -401,52 +357,13 @@ export function ScanOcrView({ onSaveNewPdf, onOpenDocumentInReader, onNotify }: 
       });
       if (url) await ingestImageUrl(url);
     }
-    onNotify('info', `Added ${images.length} page${images.length === 1 ? '' : 's'} for scanning.`);
+    onNotify('info', `Added ${images.length} page${images.length === 1 ? '' : 's'} with auto edge detection & shadow removal.`);
   };
 
   const handleUploadPhotos = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
     e.target.value = '';
     if (files.length) await ingestFiles(files);
-  };
-
-  const updatePageFilter = async (id: string, filter: ScannedPage['filter']) => {
-    const page = pages.find((p) => p.id === id);
-    if (!page) return;
-    const processed = await applyCropAndFilter(page.originalUrl, page.bounds, filter);
-    setPages((prev) =>
-      prev.map((p) =>
-        p.id === id
-          ? {
-              ...p,
-              filter,
-              processedUrl: processed.dataUrl,
-              imgWidth: processed.width,
-              imgHeight: processed.height,
-            }
-          : p
-      )
-    );
-  };
-
-  const resetBounds = async (id: string) => {
-    const page = pages.find((p) => p.id === id);
-    if (!page) return;
-    const full = { left: 0, top: 0, right: 1, bottom: 1 };
-    const processed = await applyCropAndFilter(page.originalUrl, full, page.filter);
-    setPages((prev) =>
-      prev.map((p) =>
-        p.id === id
-          ? {
-              ...p,
-              bounds: full,
-              processedUrl: processed.dataUrl,
-              imgWidth: processed.width,
-              imgHeight: processed.height,
-            }
-          : p
-      )
-    );
   };
 
   const movePage = (idx: number, dir: -1 | 1) => {
@@ -468,7 +385,7 @@ export function ScanOcrView({ onSaveNewPdf, onOpenDocumentInReader, onNotify }: 
       for (let i = 0; i < pages.length; i++) {
         const p = pages[i];
         if (p.ocrStatus !== 'done' || (!p.ocrText && mode === 'text-pdf')) {
-          setOcrProgress(`Extracting text from page ${i + 1} of ${pages.length}...`);
+          setOcrProgress(`Running OCR on page ${i + 1} of ${pages.length}...`);
           const { text, lines } = await recognizePage(p);
           const updated: ScannedPage = { ...p, ocrText: text, ocrLines: lines, ocrStatus: 'done' };
           workingPages.push(updated);
@@ -480,35 +397,18 @@ export function ScanOcrView({ onSaveNewPdf, onOpenDocumentInReader, onNotify }: 
 
       const title = docTitle.trim() || 'Scanned Document';
       const hasAnyText = workingPages.some((p) => p.ocrText.trim().length > 0);
-
-      setOcrProgress(
-        mode === 'text-pdf' ? 'Building clean text PDF...' : 'Building searchable A4 PDF...'
-      );
+      setOcrProgress(mode === 'text-pdf' ? 'Building clean text PDF...' : 'Building searchable A4 PDF...');
 
       let pdfBytes: Uint8Array;
-      let usedMode = mode;
-
-      if (mode === 'text-pdf') {
-        if (!hasAnyText) {
-          usedMode = 'searchable-scan';
-          onNotify(
-            'info',
-            'No readable text detected (it may be a drawing or photo), so it was saved as a clean A4 PDF.'
-          );
-          pdfBytes = await imageDataUrlsToSearchablePdf(
-            workingPages.map((p) => ({
-              dataUrl: p.processedUrl,
-              ocrText: p.ocrText,
-              ocrLines: p.ocrLines,
-            }))
-          );
-        } else {
-          pdfBytes = await ocrPagesToCleanTextPdf(
-            title,
-            workingPages.map((p) => p.ocrText)
-          );
-        }
+      if (mode === 'text-pdf' && hasAnyText) {
+        pdfBytes = await ocrPagesToCleanTextPdf(
+          title,
+          workingPages.map((p) => p.ocrText)
+        );
       } else {
+        if (mode === 'text-pdf' && !hasAnyText) {
+          onNotify('info', 'No readable text found — saved as a clean enhanced A4 PDF instead.');
+        }
         pdfBytes = await imageDataUrlsToSearchablePdf(
           workingPages.map((p) => ({
             dataUrl: p.processedUrl,
@@ -520,20 +420,33 @@ export function ScanOcrView({ onSaveNewPdf, onOpenDocumentInReader, onNotify }: 
 
       const saved = await onSaveNewPdf(title, pdfBytes, 'scanned');
       downloadBytes(pdfBytes, `${title.replace(/[^\w\- ]/g, '_')}.pdf`);
-      onNotify(
-        'success',
-        usedMode === 'text-pdf'
-          ? 'Clean text PDF created with real selectable text!'
-          : 'Searchable A4 PDF saved to your library and downloaded!'
-      );
+      onNotify('success', 'PDF saved to your library and downloaded!');
       setOcrProgress('');
       onOpenDocumentInReader(saved);
     } catch (err) {
-      onNotify('error', err instanceof Error ? err.message : 'PDF conversion failed.');
+      onNotify('error', err instanceof Error ? err.message : 'PDF export failed.');
       setOcrProgress('');
     } finally {
       setBusy(false);
     }
+  };
+
+  const exportAsJpg = async () => {
+    if (!pages.length) return;
+    const stem = (docTitle.trim() || 'Scan').replace(/[^\w\- ]/g, '_');
+    if (pages.length === 1) {
+      downloadBytes(dataUrlToBytes(pages[0].processedUrl), `${stem}.jpg`, 'image/jpeg');
+      onNotify('success', 'Downloaded cleaned JPG scan.');
+      return;
+    }
+    const zip = await createZipBlob(
+      pages.map((p, idx) => ({
+        name: `${stem}_page_${idx + 1}.jpg`,
+        bytes: dataUrlToBytes(p.processedUrl),
+      }))
+    );
+    downloadBytes(zip, `${stem}_scans.zip`, 'application/zip');
+    onNotify('success', `Exported ${pages.length} JPG scans as a ZIP.`);
   };
 
   const downloadExtractedText = () => {
@@ -542,7 +455,7 @@ export function ScanOcrView({ onSaveNewPdf, onOpenDocumentInReader, onNotify }: 
       .join('\n\n')
       .trim();
     if (!combined) {
-      onNotify('info', 'No extracted text yet to download.');
+      onNotify('info', 'No extracted text yet.');
       return;
     }
     const blob = new Blob([combined], { type: 'text/plain;charset=utf-8' });
@@ -555,6 +468,7 @@ export function ScanOcrView({ onSaveNewPdf, onOpenDocumentInReader, onNotify }: 
   };
 
   const totalExtractedChars = pages.reduce((acc, p) => acc + p.ocrText.trim().length, 0);
+  const croppingPage = pages.find((p) => p.id === croppingPageId) || null;
 
   return (
     <div
@@ -582,9 +496,9 @@ export function ScanOcrView({ onSaveNewPdf, onOpenDocumentInReader, onNotify }: 
     >
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight">Scan to PDF</h1>
+          <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight">Document Scanner</h1>
           <p className="text-sm text-[#5B6472] dark:text-[#94A3B8] mt-1">
-            Scan anything and turn it into a real PDF — either clean selectable text or a searchable A4 scan.
+            Auto edge detection, perspective straightening, shadow removal, filters, OCR, and PDF/JPG export.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -618,36 +532,14 @@ export function ScanOcrView({ onSaveNewPdf, onOpenDocumentInReader, onNotify }: 
           </label>
           <label className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-sm font-medium bg-white dark:bg-[#121620] border border-[#E4E7EC] dark:border-[#252C3B] hover:border-[#DC2626]/50 rounded-xl cursor-pointer whitespace-nowrap">
             <Upload className="w-4 h-4 text-[#DC2626]" />
-            Upload Images
+            Import Gallery
             <input type="file" accept="image/*" multiple onChange={handleUploadPhotos} className="hidden" />
           </label>
         </div>
       </div>
 
-      {/* Output Mode Selector */}
+      {/* PDF Output Mode Switcher */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <button
-          onClick={() => setOutputMode('text-pdf')}
-          className={`text-left p-4 rounded-xl border transition-all flex items-start gap-3 ${
-            outputMode === 'text-pdf'
-              ? 'bg-red-50/70 dark:bg-red-950/30 border-[#DC2626] ring-1 ring-[#DC2626]/20'
-              : 'bg-white dark:bg-[#121620] border-[#E4E7EC] dark:border-[#252C3B] hover:border-[#DC2626]/40'
-          }`}
-        >
-          <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${outputMode === 'text-pdf' ? 'bg-[#DC2626] text-white' : 'bg-[#F3F4F6] dark:bg-[#1E2433] text-[#DC2626]'}`}>
-            <FileText className="w-4 h-4" />
-          </div>
-          <div className="min-w-0">
-            <div className="text-sm font-semibold flex items-center gap-1.5">
-              Clean Text PDF
-              {outputMode === 'text-pdf' && <Check className="w-3.5 h-3.5 text-[#DC2626]" />}
-            </div>
-            <p className="text-xs text-[#5B6472] dark:text-[#94A3B8] mt-0.5 leading-snug">
-              Extracts the words and rebuilds a crisp white PDF with real selectable text — not just a photo.
-            </p>
-          </div>
-        </button>
-
         <button
           onClick={() => setOutputMode('searchable-scan')}
           className={`text-left p-4 rounded-xl border transition-all flex items-start gap-3 ${
@@ -665,7 +557,29 @@ export function ScanOcrView({ onSaveNewPdf, onOpenDocumentInReader, onNotify }: 
               {outputMode === 'searchable-scan' && <Check className="w-3.5 h-3.5 text-[#DC2626]" />}
             </div>
             <p className="text-xs text-[#5B6472] dark:text-[#94A3B8] mt-0.5 leading-snug">
-              Keeps the cropped, enhanced scan on an A4 page with an aligned searchable text layer (best for receipts & signatures).
+              Perspective-corrected, shadow-removed A4 scan with an aligned searchable OCR text layer.
+            </p>
+          </div>
+        </button>
+
+        <button
+          onClick={() => setOutputMode('text-pdf')}
+          className={`text-left p-4 rounded-xl border transition-all flex items-start gap-3 ${
+            outputMode === 'text-pdf'
+              ? 'bg-red-50/70 dark:bg-red-950/30 border-[#DC2626] ring-1 ring-[#DC2626]/20'
+              : 'bg-white dark:bg-[#121620] border-[#E4E7EC] dark:border-[#252C3B] hover:border-[#DC2626]/40'
+          }`}
+        >
+          <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${outputMode === 'text-pdf' ? 'bg-[#DC2626] text-white' : 'bg-[#F3F4F6] dark:bg-[#1E2433] text-[#DC2626]'}`}>
+            <FileText className="w-4 h-4" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-sm font-semibold flex items-center gap-1.5">
+              Clean Text PDF
+              {outputMode === 'text-pdf' && <Check className="w-3.5 h-3.5 text-[#DC2626]" />}
+            </div>
+            <p className="text-xs text-[#5B6472] dark:text-[#94A3B8] mt-0.5 leading-snug">
+              Rebuilds extracted OCR words into a crisp white typeset A4 PDF — no background photo.
             </p>
           </div>
         </button>
@@ -714,25 +628,26 @@ export function ScanOcrView({ onSaveNewPdf, onOpenDocumentInReader, onNotify }: 
             <FileSearch className="w-7 h-7" />
           </div>
           <div>
-            <h2 className="text-base font-semibold">Point your camera or drop any photo</h2>
+            <h2 className="text-base font-semibold">Scan with camera or drop photos</h2>
             <p className="text-xs text-[#5B6472] dark:text-[#94A3B8] mt-1 max-w-md mx-auto leading-relaxed">
-              Receipts, textbook pages, notes, contracts, or whiteboards — PDFLY reads the text automatically and turns your scan into a real PDF document you can edit, search, copy, and share.
+              Automatically detects edges, straightens perspective, removes shadows, applies crisp B&W / Grayscale / Enhanced filters, extracts searchable OCR text, and exports as PDF or JPG.
             </p>
           </div>
           <label className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-lg cursor-pointer mt-1">
             <Upload className="w-3.5 h-3.5" />
-            Choose Photos to Convert
+            Choose Gallery Images
             <input type="file" accept="image/*" multiple onChange={handleUploadPhotos} className="hidden" />
           </label>
         </div>
       ) : (
         pages.length > 0 && (
           <div className="space-y-5">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 bg-white dark:bg-[#121620] border border-[#E4E7EC] dark:border-[#252C3B] rounded-xl p-4">
+            {/* Export Toolbar */}
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-white dark:bg-[#121620] border border-[#E4E7EC] dark:border-[#252C3B] rounded-xl p-4">
               <div className="flex-1 min-w-0 flex flex-col sm:flex-row sm:items-end gap-3">
                 <div className="flex-1 min-w-0">
                   <label className="block text-[11px] font-medium text-[#5B6472] dark:text-[#94A3B8] mb-1">
-                    Output PDF name
+                    Output document name
                   </label>
                   <input
                     type="text"
@@ -748,7 +663,7 @@ export function ScanOcrView({ onSaveNewPdf, onOpenDocumentInReader, onNotify }: 
                     onChange={(e) => setAutoOcr(e.target.checked)}
                     className="accent-[#DC2626]"
                   />
-                  Auto-read text (OCR)
+                  Auto OCR
                 </label>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -764,11 +679,19 @@ export function ScanOcrView({ onSaveNewPdf, onOpenDocumentInReader, onNotify }: 
                 )}
                 <button
                   disabled={busy}
+                  onClick={exportAsJpg}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium bg-white dark:bg-[#191F2C] border border-[#E4E7EC] dark:border-[#252C3B] hover:border-[#DC2626]/50 rounded-lg disabled:opacity-50"
+                >
+                  <ImageIcon className="w-3.5 h-3.5 text-[#DC2626]" />
+                  {pages.length === 1 ? 'Export JPG' : 'Export JPGs'}
+                </button>
+                <button
+                  disabled={busy}
                   onClick={() => exportAsRealPdf(outputMode)}
-                  className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-lg disabled:opacity-50 whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-lg disabled:opacity-50 whitespace-nowrap"
                 >
                   {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
-                  {outputMode === 'text-pdf' ? 'Convert to Clean Text PDF' : 'Save Searchable A4 PDF'}
+                  {outputMode === 'text-pdf' ? 'Export Clean Text PDF' : 'Export Searchable PDF'}
                 </button>
               </div>
             </div>
@@ -780,130 +703,189 @@ export function ScanOcrView({ onSaveNewPdf, onOpenDocumentInReader, onNotify }: 
               </div>
             )}
 
+            {/* Scanned Page Cards */}
             <div className="space-y-4">
-              {pages.map((p, idx) => (
-                <div
-                  key={p.id}
-                  className="bg-white dark:bg-[#121620] border border-[#E4E7EC] dark:border-[#252C3B] rounded-xl overflow-hidden grid grid-cols-1 lg:grid-cols-12"
-                >
-                  {/* Scanned preview */}
-                  <div className="lg:col-span-5 bg-[#F1F3F6] dark:bg-[#191F2C] p-3 flex flex-col gap-2.5">
-                    <div className="flex items-center justify-center h-60">
-                      <img
-                        src={p.processedUrl}
-                        alt={`Scanned page ${idx + 1}`}
-                        className="max-h-full max-w-full object-contain shadow-xs bg-white rounded"
-                      />
-                    </div>
-                    <div className="flex items-center gap-1 p-1 bg-white/80 dark:bg-[#121620] rounded-lg">
-                      {(
-                        [
-                          { id: 'original', label: 'Original' },
-                          { id: 'enhance', label: 'Color Enhance' },
-                          { id: 'bw', label: 'B&W Crisp' },
-                        ] as const
-                      ).map((flt) => (
-                        <button
-                          key={flt.id}
-                          onClick={() => updatePageFilter(p.id, flt.id)}
-                          className={`flex-1 py-1 text-[11px] font-medium rounded-md transition-colors ${
-                            p.filter === flt.id
-                              ? 'bg-[#DC2626] text-white'
-                              : 'text-[#5B6472] dark:text-[#94A3B8]'
-                          }`}
-                        >
-                          {flt.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Extracted real text editor */}
-                  <div className="lg:col-span-7 p-4 flex flex-col gap-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs font-semibold tabular-nums">Page {idx + 1}</span>
-                        {p.ocrStatus === 'scanning' && (
-                          <span className="inline-flex items-center gap-1 text-[11px] text-[#DC2626]">
-                            <Loader2 className="w-3 h-3 animate-spin" />
-                            Reading text...
-                          </span>
-                        )}
-                        {p.ocrStatus === 'done' && (
-                          <span className="text-[11px] text-emerald-600 dark:text-emerald-400">
-                            {p.ocrText.trim() ? `${p.ocrText.trim().split(/\s+/).length} words extracted` : 'No text found'}
-                          </span>
-                        )}
+              {pages.map((p, idx) => {
+                const showSliders = adjustOpenId === p.id;
+                return (
+                  <div
+                    key={p.id}
+                    className="bg-white dark:bg-[#121620] border border-[#E4E7EC] dark:border-[#252C3B] rounded-xl overflow-hidden grid grid-cols-1 lg:grid-cols-12"
+                  >
+                    {/* Preview & Filter Controls */}
+                    <div className="lg:col-span-6 bg-[#F1F3F6] dark:bg-[#191F2C] p-3.5 flex flex-col gap-3">
+                      <div className="flex items-center justify-center h-64 sm:h-72">
+                        <img
+                          src={p.processedUrl}
+                          alt={`Scanned page ${idx + 1}`}
+                          className="max-h-full max-w-full object-contain shadow-md bg-white rounded"
+                        />
                       </div>
-                      <div className="flex items-center gap-1">
-                        <button
-                          onClick={() => {
+
+                      {/* 5 Filter Modes */}
+                      <div className="flex items-center gap-1 p-1 bg-white dark:bg-[#121620] rounded-lg overflow-x-auto">
+                        {FILTER_OPTIONS.map((flt) => (
+                          <button
+                            key={flt.id}
+                            onClick={() => reprocessPage(p.id, { filter: flt.id })}
+                            className={`flex-1 min-w-[68px] py-1.5 px-1.5 text-[10.5px] font-medium rounded-md transition-colors whitespace-nowrap ${
+                              p.filter === flt.id
+                                ? 'bg-[#DC2626] text-white'
+                                : 'text-[#5B6472] dark:text-[#94A3B8] hover:bg-[#F3F4F6] dark:hover:bg-[#1E2433]'
+                            }`}
+                          >
+                            {flt.label}
+                          </button>
+                        ))}
+                      </div>
+
+                      {/* Optional Brightness & Contrast Sliders */}
+                      {showSliders && (
+                        <div className="bg-white dark:bg-[#121620] rounded-lg p-3 space-y-2.5 border border-[#E4E7EC] dark:border-[#252C3B]">
+                          <div className="flex items-center justify-between text-[11px]">
+                            <span className="font-medium">Brightness ({p.brightness > 0 ? `+${p.brightness}` : p.brightness})</span>
+                            <button
+                              onClick={() => reprocessPage(p.id, { brightness: 0, contrast: 0 })}
+                              className="text-[#DC2626] hover:underline"
+                            >
+                              Reset
+                            </button>
+                          </div>
+                          <input
+                            type="range"
+                            min={-45}
+                            max={45}
+                            value={p.brightness}
+                            onChange={(e) => reprocessPage(p.id, { brightness: Number(e.target.value) })}
+                            className="w-full accent-[#DC2626]"
+                          />
+                          <div className="text-[11px] font-medium">
+                            Contrast ({p.contrast > 0 ? `+${p.contrast}` : p.contrast})
+                          </div>
+                          <input
+                            type="range"
+                            min={-45}
+                            max={45}
+                            value={p.contrast}
+                            onChange={(e) => reprocessPage(p.id, { contrast: Number(e.target.value) })}
+                            className="w-full accent-[#DC2626]"
+                          />
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Page Actions + Extracted OCR Text */}
+                    <div className="lg:col-span-6 p-4 flex flex-col gap-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-semibold tabular-nums">Page {idx + 1}</span>
+                          {p.ocrStatus === 'scanning' && (
+                            <span className="inline-flex items-center gap-1 text-[11px] text-[#DC2626]">
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                              Reading...
+                            </span>
+                          )}
+                          {p.ocrStatus === 'done' && (
+                            <span className="text-[11px] text-emerald-600 dark:text-emerald-400">
+                              {p.ocrText.trim()
+                                ? `${p.ocrText.trim().split(/\s+/).length} words`
+                                : 'No text found'}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-0.5">
+                          <button
+                            onClick={() => setCroppingPageId(p.id)}
+                            title="Crop & perspective adjust"
+                            className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded hover:bg-red-50 dark:hover:bg-red-950/30 text-[#DC2626]"
+                          >
+                            <Crop className="w-3.5 h-3.5" />
+                            Crop
+                          </button>
+                          <button
+                            onClick={() => setAdjustOpenId(showSliders ? null : p.id)}
+                            title="Brightness & contrast"
+                            className={`p-1.5 rounded hover:bg-[#F1F3F6] dark:hover:bg-[#191F2C] ${
+                              showSliders ? 'text-[#DC2626] bg-red-50 dark:bg-red-950/30' : 'text-[#5B6472]'
+                            }`}
+                          >
+                            <SlidersHorizontal className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            onClick={() => reprocessPage(p.id, { rotation: (p.rotation + 90) % 360 })}
+                            title="Rotate 90° clockwise"
+                            className="p-1.5 rounded hover:bg-[#F1F3F6] dark:hover:bg-[#191F2C] text-[#5B6472]"
+                          >
+                            <RotateCw className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            onClick={() => movePage(idx, -1)}
+                            disabled={idx === 0}
+                            title="Move page up"
+                            className="p-1.5 rounded hover:bg-[#F1F3F6] dark:hover:bg-[#191F2C] disabled:opacity-30"
+                          >
+                            <MoveUp className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            onClick={() => movePage(idx, 1)}
+                            disabled={idx === pages.length - 1}
+                            title="Move page down"
+                            className="p-1.5 rounded hover:bg-[#F1F3F6] dark:hover:bg-[#191F2C] disabled:opacity-30"
+                          >
+                            <MoveDown className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            onClick={() => setPages((prev) => prev.filter((it) => it.id !== p.id))}
+                            title="Delete page"
+                            className="p-1.5 rounded text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="flex-1 flex flex-col gap-1.5">
+                        <div className="flex items-center justify-between">
+                          <label className="text-[11px] font-medium text-[#5B6472] dark:text-[#94A3B8]">
+                            Extracted OCR text (editable)
+                          </label>
+                          <button
+                            onClick={() =>
+                              setPages((prev) =>
+                                prev.map((it) => (it.id === p.id ? { ...it, ocrStatus: 'idle' } : it))
+                              )
+                            }
+                            className="text-[11px] font-medium text-[#DC2626] hover:underline"
+                          >
+                            Re-run OCR
+                          </button>
+                        </div>
+                        <textarea
+                          value={p.ocrText}
+                          onChange={(e) =>
                             setPages((prev) =>
-                              prev.map((it) => (it.id === p.id ? { ...it, ocrStatus: 'idle' } : it))
-                            );
-                          }}
-                          title="Re-read text (OCR)"
-                          className="px-2 py-1 text-[11px] font-medium rounded hover:bg-red-50 dark:hover:bg-red-950/30 text-[#DC2626]"
-                        >
-                          Re-scan
-                        </button>
-                        <button
-                          onClick={() => resetBounds(p.id)}
-                          title="Reset crop to full frame"
-                          className="p-1.5 rounded hover:bg-[#F1F3F6] dark:hover:bg-[#191F2C] text-[#5B6472]"
-                        >
-                          <Crop className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          onClick={() => movePage(idx, -1)}
-                          disabled={idx === 0}
-                          className="p-1.5 rounded hover:bg-[#F1F3F6] dark:hover:bg-[#191F2C] disabled:opacity-30"
-                        >
-                          <MoveUp className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          onClick={() => movePage(idx, 1)}
-                          disabled={idx === pages.length - 1}
-                          className="p-1.5 rounded hover:bg-[#F1F3F6] dark:hover:bg-[#191F2C] disabled:opacity-30"
-                        >
-                          <MoveDown className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          onClick={() => setPages((prev) => prev.filter((it) => it.id !== p.id))}
-                          className="p-1.5 rounded text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                              prev.map((it) =>
+                                it.id === p.id ? { ...it, ocrText: e.target.value, ocrStatus: 'done' } : it
+                              )
+                            )
+                          }
+                          placeholder={
+                            p.ocrStatus === 'scanning'
+                              ? 'Reading text from your scan...'
+                              : 'Extracted text appears here so you can search, edit, or turn it into a clean text PDF.'
+                          }
+                          className="flex-1 min-h-[168px] w-full p-3 text-xs leading-relaxed bg-[#F8F9FB] dark:bg-[#0F1115] border border-[#E4E7EC] dark:border-[#252C3B] rounded-lg focus:outline-none focus:border-[#DC2626] resize-y"
+                        />
                       </div>
                     </div>
-
-                    <div className="flex-1 flex flex-col gap-1">
-                      <label className="text-[11px] font-medium text-[#5B6472] dark:text-[#94A3B8]">
-                        Extracted PDF text (you can edit before converting)
-                      </label>
-                      <textarea
-                        value={p.ocrText}
-                        onChange={(e) =>
-                          setPages((prev) =>
-                            prev.map((it) => (it.id === p.id ? { ...it, ocrText: e.target.value, ocrStatus: 'done' } : it))
-                          )
-                        }
-                        placeholder={
-                          p.ocrStatus === 'scanning'
-                            ? 'Reading text from your scan...'
-                            : 'Extracted text will appear here. You can edit or type anything before building your PDF.'
-                        }
-                        className="flex-1 min-h-[168px] w-full p-3 text-xs leading-relaxed bg-[#F8F9FB] dark:bg-[#0F1115] border border-[#E4E7EC] dark:border-[#252C3B] rounded-lg focus:outline-none focus:border-[#DC2626] resize-y"
-                      />
-                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
 
             <div className="flex items-center justify-between">
               <span className="text-xs text-[#5B6472] dark:text-[#94A3B8]">
-                {pages.length} {pages.length === 1 ? 'page' : 'pages'} ready · Outputs standard A4 PDF
+                {pages.length} {pages.length === 1 ? 'page' : 'pages'} ready · Exports standard A4 PDF or JPG
               </span>
               <button
                 onClick={() => setPages([])}
@@ -915,6 +897,22 @@ export function ScanOcrView({ onSaveNewPdf, onOpenDocumentInReader, onNotify }: 
             </div>
           </div>
         )
+      )}
+
+      {/* Interactive 4-Corner Perspective Cropper */}
+      {croppingPage && (
+        <CornerCropModal
+          open={Boolean(croppingPage)}
+          imageUrl={croppingPage.originalUrl}
+          initialCorners={croppingPage.corners}
+          onClose={() => setCroppingPageId(null)}
+          onApply={async (nextCorners) => {
+            const targetId = croppingPage.id;
+            setCroppingPageId(null);
+            await reprocessPage(targetId, { corners: nextCorners });
+            onNotify('success', 'Applied perspective straightening.');
+          }}
+        />
       )}
     </div>
   );

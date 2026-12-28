@@ -75,12 +75,19 @@ export interface PdfAnnotationItem {
   strokeWidth?: number;
 }
 
+export interface ChatMessageImage {
+  dataUrl: string;
+  mimeType: string;
+  name?: string;
+}
+
 export interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
   content: string;
   createdAt: number;
   mode?: string;
+  images?: ChatMessageImage[];
 }
 
 export interface ToastMessage {
