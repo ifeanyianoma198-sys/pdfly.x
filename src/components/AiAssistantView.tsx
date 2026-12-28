@@ -180,9 +180,19 @@ export function AiAssistantView({
           history: messages.slice(-6).map((m) => ({ role: m.role, content: m.content })),
         }),
       });
-      const data = await res.json();
+      const rawText = await res.text();
+      let data: { error?: string; type?: string; text?: string; quiz?: GeneratedQuiz } = {};
+      try {
+        data = rawText ? (JSON.parse(rawText) as typeof data) : {};
+      } catch {
+        throw new Error(
+          res.status === 404
+            ? 'AI endpoint (/api/ai/assist) was not found. Redeploy with Vercel serverless functions and set GEMINI_API_KEY in Vercel Environment Variables.'
+            : `AI server returned an unexpected response (HTTP ${res.status}). Check your GEMINI_API_KEY and server logs.`
+        );
+      }
       if (!res.ok) {
-        throw new Error(data.error || 'AI request failed.');
+        throw new Error(data.error || `AI request failed (HTTP ${res.status}).`);
       }
 
       if (data.type === 'quiz' && data.quiz) {

@@ -579,8 +579,144 @@ export async function imagesToPdfBytes(files: File[]): Promise<Uint8Array> {
   return doc.save();
 }
 
+export interface OcrLineBox {
+  text: string;
+  bbox?: { x0: number; y0: number; x1: number; y1: number };
+  imgW?: number;
+  imgH?: number;
+}
+
+export async function ocrPagesToCleanTextPdf(
+  title: string,
+  pageTexts: string[],
+  fontSize = 11
+): Promise<Uint8Array> {
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const bold = await doc.embedFont(StandardFonts.HelveticaBold);
+
+  const pageWidth = 595.28; // Standard A4 width (pt)
+  const pageHeight = 841.89; // Standard A4 height (pt)
+  const margin = 52;
+  const maxWidth = pageWidth - margin * 2;
+  const lineHeight = fontSize * 1.5;
+
+  const drawFooter = (p: ReturnType<typeof doc.addPage>, num: number) => {
+    p.drawText(`Page ${num}`, {
+      x: pageWidth / 2 - 18,
+      y: 26,
+      size: 8.5,
+      font,
+      color: rgb(0.45, 0.5, 0.58),
+    });
+  };
+
+  let pageNumber = 1;
+  let page = doc.addPage([pageWidth, pageHeight]);
+  let y = pageHeight - margin;
+
+  const cleanTitle = (title.trim() || 'Scanned Document').replace(/[^\x20-\x7E\xA0-\xFF]/g, ' ');
+  page.drawText(cleanTitle.slice(0, 100), {
+    x: margin,
+    y,
+    size: 18,
+    font: bold,
+    color: rgb(0.07, 0.09, 0.15),
+  });
+  y -= 10;
+  page.drawLine({
+    start: { x: margin, y },
+    end: { x: pageWidth - margin, y },
+    thickness: 1.5,
+    color: rgb(0.86, 0.15, 0.15),
+  });
+  y -= 24;
+
+  const nonEmptyPages = pageTexts.length ? pageTexts : [''];
+  for (let pIdx = 0; pIdx < nonEmptyPages.length; pIdx++) {
+    if (pIdx > 0) {
+      drawFooter(page, pageNumber);
+      pageNumber++;
+      page = doc.addPage([pageWidth, pageHeight]);
+      y = pageHeight - margin;
+    }
+
+    if (nonEmptyPages.length > 1) {
+      page.drawText(`Scanned Page ${pIdx + 1}`, {
+        x: margin,
+        y,
+        size: 9,
+        font: bold,
+        color: rgb(0.5, 0.54, 0.62),
+      });
+      y -= 20;
+    }
+
+    const body = (nonEmptyPages[pIdx] || '').trim() || '(No readable text detected on this page.)';
+    const paragraphs = body.split(/\r?\n/);
+
+    for (const rawPara of paragraphs) {
+      if (!rawPara.trim()) {
+        y -= lineHeight * 0.65;
+        if (y < margin + 30) {
+          drawFooter(page, pageNumber);
+          pageNumber++;
+          page = doc.addPage([pageWidth, pageHeight]);
+          y = pageHeight - margin;
+        }
+        continue;
+      }
+
+      const safePara = rawPara.replace(/[^\x20-\x7E\xA0-\xFF]/g, ' ');
+      const words = safePara.split(/\s+/);
+      let line = '';
+      for (const word of words) {
+        const candidate = line ? `${line} ${word}` : word;
+        if (font.widthOfTextAtSize(candidate, fontSize) <= maxWidth) {
+          line = candidate;
+        } else {
+          if (y < margin + 30) {
+            drawFooter(page, pageNumber);
+            pageNumber++;
+            page = doc.addPage([pageWidth, pageHeight]);
+            y = pageHeight - margin;
+          }
+          page.drawText(line, {
+            x: margin,
+            y,
+            size: fontSize,
+            font,
+            color: rgb(0.11, 0.14, 0.2),
+          });
+          y -= lineHeight;
+          line = word;
+        }
+      }
+      if (line) {
+        if (y < margin + 30) {
+          drawFooter(page, pageNumber);
+          pageNumber++;
+          page = doc.addPage([pageWidth, pageHeight]);
+          y = pageHeight - margin;
+        }
+        page.drawText(line, {
+          x: margin,
+          y,
+          size: fontSize,
+          font,
+          color: rgb(0.11, 0.14, 0.2),
+        });
+        y -= lineHeight;
+      }
+    }
+  }
+
+  drawFooter(page, pageNumber);
+  return doc.save();
+}
+
 export async function imageDataUrlsToSearchablePdf(
-  pages: Array<{ dataUrl: string; ocrText: string }>
+  pages: Array<{ dataUrl: string; ocrText: string; ocrLines?: OcrLineBox[] }>
 ): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   const font = await doc.embedFont(StandardFonts.Helvetica);
@@ -588,26 +724,74 @@ export async function imageDataUrlsToSearchablePdf(
   for (const item of pages) {
     const { bytes, isPng } = await dataUrlToUint8(item.dataUrl);
     const img = isPng ? await doc.embedPng(bytes) : await doc.embedJpg(bytes);
-    const page = doc.addPage([img.width, img.height]);
-    page.drawImage(img, { x: 0, y: 0, width: img.width, height: img.height });
 
-    // Embed invisible searchable OCR text layer so PDF viewers and search find the scanned words
-    const safeLines = (item.ocrText || '')
-      .replace(/[^\x20-\x7E\xA0-\xFF\n]/g, ' ')
-      .split(/\r?\n/)
-      .filter((l) => l.trim().length > 0);
-    const maxLines = Math.max(1, safeLines.length);
-    const step = Math.max(10, Math.min(24, (img.height - 40) / maxLines));
-    safeLines.forEach((line, idx) => {
-      page.drawText(line.slice(0, 200), {
-        x: 24,
-        y: Math.max(12, img.height - 28 - idx * step),
-        size: 10,
-        font,
-        opacity: 0.01,
-        color: rgb(0, 0, 0),
-      });
-    });
+    // Fit cleanly onto a standard A4 page (portrait or landscape based on scan orientation)
+    const isLandscape = img.width > img.height * 1.12;
+    const pageW = isLandscape ? 841.89 : 595.28;
+    const pageH = isLandscape ? 595.28 : 841.89;
+    const margin = 20;
+    const availW = pageW - margin * 2;
+    const availH = pageH - margin * 2;
+    const scale = Math.min(availW / Math.max(img.width, 1), availH / Math.max(img.height, 1));
+    const drawW = img.width * scale;
+    const drawH = img.height * scale;
+    const offsetX = (pageW - drawW) / 2;
+    const offsetY = (pageH - drawH) / 2;
+
+    const page = doc.addPage([pageW, pageH]);
+    page.drawRectangle({ x: 0, y: 0, width: pageW, height: pageH, color: rgb(1, 1, 1) });
+    page.drawImage(img, { x: offsetX, y: offsetY, width: drawW, height: drawH });
+
+    // Embed invisible searchable OCR text layer aligned to real bounding boxes when available
+    const positionedLines = (item.ocrLines || []).filter(
+      (l) => l.text && l.text.trim() && l.bbox && (l.imgW || img.width) > 0 && (l.imgH || img.height) > 0
+    );
+
+    if (positionedLines.length > 0) {
+      for (const l of positionedLines) {
+        const clean = l.text.replace(/[^\x20-\x7E\xA0-\xFF]/g, ' ').trim();
+        if (!clean || !l.bbox) continue;
+        const srcW = l.imgW || img.width;
+        const srcH = l.imgH || img.height;
+        const sx = drawW / srcW;
+        const sy = drawH / srcH;
+        const boxW = Math.max(12, (l.bbox.x1 - l.bbox.x0) * sx);
+        const boxH = Math.max(6, (l.bbox.y1 - l.bbox.y0) * sy);
+        const x = offsetX + l.bbox.x0 * sx;
+        const y = offsetY + drawH - l.bbox.y1 * sy;
+        let size = Math.max(6, Math.min(28, boxH * 0.85));
+        const rawWidth = font.widthOfTextAtSize(clean, size);
+        if (rawWidth > boxW && rawWidth > 0) {
+          size = Math.max(4, size * (boxW / rawWidth));
+        }
+        page.drawText(clean.slice(0, 220), {
+          x: Math.max(0, Math.min(pageW - 8, x)),
+          y: Math.max(2, Math.min(pageH - size, y)),
+          size,
+          font,
+          opacity: 0.01,
+          color: rgb(0, 0, 0),
+        });
+      }
+    } else {
+      const safeLines = (item.ocrText || '')
+        .replace(/[^\x20-\x7E\xA0-\xFF\n]/g, ' ')
+        .split(/\r?\n/)
+        .filter((l) => l.trim().length > 0);
+      if (safeLines.length > 0) {
+        const step = Math.max(9, Math.min(20, (drawH - 24) / safeLines.length));
+        safeLines.forEach((line, idx) => {
+          page.drawText(line.slice(0, 200), {
+            x: offsetX + 12,
+            y: Math.max(offsetY + 6, offsetY + drawH - 20 - idx * step),
+            size: 9.5,
+            font,
+            opacity: 0.01,
+            color: rgb(0, 0, 0),
+          });
+        });
+      }
+    }
   }
 
   return doc.save();

@@ -14,7 +14,7 @@ const PORT = Number(process.env.PORT || 3000);
 const isProduction = process.env.NODE_ENV === 'production';
 
 function getGeminiClient(): GoogleGenAI | null {
-  const apiKey = process.env.GEMINI_API_KEY;
+  const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
   if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
     return null;
   }
@@ -68,7 +68,7 @@ async function startServer() {
       if (!ai) {
         res.status(503).json({
           error:
-            'Gemini API key is not configured. Please verify GEMINI_API_KEY in Settings > Secrets.',
+            'GEMINI_API_KEY is not configured. Add GEMINI_API_KEY in your environment variables (Settings > Secrets in AI Studio, or Project Settings > Environment Variables in Vercel).',
         });
         return;
       }
@@ -93,7 +93,7 @@ async function startServer() {
         const quizInput = `Document Title: ${documentTitle}\n\nDocument Content:\n${documentText || selectionText}\n\nUser request: ${prompt || 'Create 6 multiple-choice questions testing comprehension of key facts and concepts in this document.'}`;
 
         const interaction = await ai.interactions.create({
-          model: 'gemini-helium',
+          model: process.env.GEMINI_MODEL || 'gemini-helium',
           input: quizInput,
           system_instruction:
             'You are a careful educator creating quizzes grounded strictly in the provided PDF document. Return JSON only matching the requested schema. Every explanation must note the source page/section from the document if available.',
@@ -164,7 +164,7 @@ async function startServer() {
         .join('\n\n');
 
       const interaction = await ai.interactions.create({
-        model: 'gemini-helium',
+        model: process.env.GEMINI_MODEL || 'gemini-helium',
         input: composedPrompt,
         system_instruction: BASE_SYSTEM_INSTRUCTION,
         generation_config: { thinking_level: 'low' },

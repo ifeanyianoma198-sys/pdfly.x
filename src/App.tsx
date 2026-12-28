@@ -58,6 +58,14 @@ import { PdfReaderView } from './components/PdfReaderView';
 import { CommandPalette } from './components/CommandPalette';
 import { PdfLogo } from './components/PdfLogo';
 import { PWAInstallButton } from './components/PWAInstallButton';
+import {
+  IMPORT_ACCEPT_ATTRIBUTE,
+  extractFilesFromDataTransfer,
+  getFolderNameFromRelativePath,
+  importRealDocumentFile,
+  isSupportedDocumentFile,
+  type ImportEntry,
+} from './lib/documentImport';
 
 const NAV_ITEMS: Array<{ id: NavSection; label: string; shortLabel: string; icon: typeof Home }> = [
   { id: 'home', label: 'Home', shortLabel: 'Home', icon: Home },
@@ -92,7 +100,9 @@ export default function App() {
   const [syncing, setSyncing] = useState(false);
 
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const [importProgress, setImportProgress] = useState<{ done: number; total: number; current: string } | null>(null);
   const importInputRef = useRef<HTMLInputElement | null>(null);
+  const folderInputRef = useRef<HTMLInputElement | null>(null);
   const dragDepthRef = useRef(0);
 
   // Global Cmd+K / Ctrl+K shortcut for Command Palette
@@ -296,7 +306,8 @@ export default function App() {
       title: string,
       bytes: Uint8Array,
       source: 'local' | 'scanned' | 'created' | 'converted' = 'local',
-      originalFileName?: string
+      originalFileName?: string,
+      folderId: string | null = null
     ): Promise<PdfDocumentRecord> => {
       let pageCount = 1;
       let thumbnailDataUrl = '';
@@ -315,7 +326,7 @@ export default function App() {
         id,
         title: title.trim() || 'Untitled PDF',
         fileName: originalFileName || `${safeStem}.pdf`,
-        folderId: null,
+        folderId,
         sizeBytes: bytes.byteLength,
         pageCount,
         starred: false,
@@ -345,23 +356,116 @@ export default function App() {
     [refreshStorage, user]
   );
 
+  const ensureFolderByName = useCallback(
+    async (name: string, knownMap: Map<string, PdfFolder>): Promise<string> => {
+      const key = name.trim().toLowerCase();
+      const existing = knownMap.get(key);
+      if (existing) return existing.id;
+
+      const now = Date.now();
+      const folder: PdfFolder = {
+        id: `fld_${now}_${Math.random().toString(36).slice(2, 6)}`,
+        name: name.trim(),
+        parentId: null,
+        color: '#DC2626',
+        createdAt: now,
+        updatedAt: now,
+      };
+      knownMap.set(key, folder);
+      await saveLocalFolder(folder);
+      setFolders((prev) => [...prev, folder].sort((a, b) => a.name.localeCompare(b.name)));
+      if (user && user.emailVerified) {
+        pushFolderToCloud(user, folder).catch(() => {});
+      }
+      return folder.id;
+    },
+    [user]
+  );
+
+  const processImportedEntries = useCallback(
+    async (entries: ImportEntry[]) => {
+      const valid = entries.filter((entry) => isSupportedDocumentFile(entry.file, entry.relativePath));
+      if (!valid.length) {
+        notify('info', 'No supported documents found. Import PDF, Word, Excel, PowerPoint, text, or image files.');
+        return;
+      }
+
+      const knownFolders = new Map<string, PdfFolder>();
+      folders.forEach((f) => knownFolders.set(f.name.trim().toLowerCase(), f));
+
+      const createdFolderNames = new Set<string>();
+      let pdfCount = 0;
+      let convertedCount = 0;
+      let failedCount = 0;
+
+      setImportProgress({ done: 0, total: valid.length, current: valid[0].file.name });
+
+      try {
+        for (let i = 0; i < valid.length; i++) {
+          const { file, relativePath } = valid[i];
+          setImportProgress({ done: i, total: valid.length, current: file.name });
+          try {
+            const folderLabel = getFolderNameFromRelativePath(relativePath);
+            let targetFolderId: string | null = null;
+            if (folderLabel) {
+              const existed = knownFolders.has(folderLabel.toLowerCase());
+              targetFolderId = await ensureFolderByName(folderLabel, knownFolders);
+              if (!existed) createdFolderNames.add(folderLabel);
+            }
+
+            const payload = await importRealDocumentFile(file);
+            await saveNewPdfRecord(
+              payload.title,
+              payload.bytes,
+              payload.source,
+              payload.fileName,
+              targetFolderId
+            );
+            if (payload.source === 'converted') convertedCount++;
+            else pdfCount++;
+          } catch (err) {
+            failedCount++;
+            console.error('Import error for file:', file.name, err);
+            notify(
+              'error',
+              `Could not import ${file.name}: ${err instanceof Error ? err.message : 'Unsupported file'}`
+            );
+          }
+        }
+      } finally {
+        setImportProgress(null);
+      }
+
+      const totalImported = pdfCount + convertedCount;
+      if (totalImported > 0) {
+        const parts: string[] = [];
+        if (pdfCount > 0) parts.push(`${pdfCount} PDF${pdfCount === 1 ? '' : 's'}`);
+        if (convertedCount > 0) parts.push(`${convertedCount} document${convertedCount === 1 ? '' : 's'} converted to PDF`);
+        const folderNote =
+          createdFolderNames.size > 0
+            ? ` into ${createdFolderNames.size === 1 ? `"${Array.from(createdFolderNames)[0]}"` : `${createdFolderNames.size} folders`}`
+            : '';
+        notify('success', `Imported ${parts.join(' and ')}${folderNote}.`);
+        if (createdFolderNames.size > 0) {
+          setSection('files');
+        }
+      } else if (failedCount === 0) {
+        notify('info', 'No documents were imported.');
+      }
+    },
+    [ensureFolderByName, folders, notify, saveNewPdfRecord]
+  );
+
   const handleImportFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
-    if (!files.length) return;
-    let imported = 0;
-    for (const file of files) {
-      try {
-        const bytes = new Uint8Array(await file.arrayBuffer());
-        await saveNewPdfRecord(file.name.replace(/\.pdf$/i, ''), bytes, 'local', file.name);
-        imported++;
-      } catch (err) {
-        notify('error', `Failed to import ${file.name}: ${err instanceof Error ? err.message : 'Unknown error'}`);
-      }
-    }
-    if (imported > 0) {
-      notify('success', `Imported ${imported} PDF${imported === 1 ? '' : 's'}.`);
-    }
     e.target.value = '';
+    if (!files.length) return;
+    await processImportedEntries(
+      files.map((file) => ({
+        file,
+        relativePath: (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name,
+      }))
+    );
   };
 
   const openDocumentInReader = async (doc: PdfDocumentRecord) => {
@@ -521,25 +625,15 @@ export default function App() {
     e.preventDefault();
     dragDepthRef.current = 0;
     setDraggingFiles(false);
-    const files = Array.from(e.dataTransfer.files || []).filter(
-      (f) => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf')
-    );
-    if (!files.length) {
-      notify('info', 'Drop one or more PDF files to import them.');
-      return;
-    }
-    let imported = 0;
-    for (const file of files) {
-      try {
-        const bytes = new Uint8Array(await file.arrayBuffer());
-        await saveNewPdfRecord(file.name.replace(/\.pdf$/i, ''), bytes, 'local', file.name);
-        imported++;
-      } catch (err) {
-        notify('error', `Failed to import ${file.name}: ${err instanceof Error ? err.message : 'Unknown error'}`);
+    try {
+      const entries = await extractFilesFromDataTransfer(e.dataTransfer);
+      if (!entries.length) {
+        notify('info', 'Drop PDFs, Word/Excel/PowerPoint docs, images, or a folder to import.');
+        return;
       }
-    }
-    if (imported > 0) {
-      notify('success', `Imported ${imported} PDF${imported === 1 ? '' : 's'}.`);
+      await processImportedEntries(entries);
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Failed to read dropped folder or files.');
     }
   };
 
@@ -552,14 +646,22 @@ export default function App() {
         onDrop={handleDrop}
         className="min-h-screen flex bg-[#F5F7FA] dark:bg-[#0F1115] text-[#111827] dark:text-[#F1F5F9]"
       >
-        {/* Hidden global PDF importer */}
+        {/* Hidden global document & folder importers */}
         <input
           ref={importInputRef}
           type="file"
-          accept="application/pdf,.pdf"
+          accept={IMPORT_ACCEPT_ATTRIBUTE}
           multiple
           onChange={handleImportFiles}
           className="hidden"
+        />
+        <input
+          ref={folderInputRef}
+          type="file"
+          multiple
+          onChange={handleImportFiles}
+          className="hidden"
+          {...({ webkitdirectory: '', directory: '' } as React.InputHTMLAttributes<HTMLInputElement>)}
         />
 
         {/* Desktop Sidebar */}
@@ -710,6 +812,7 @@ export default function App() {
                 storageUsed={storageUsed}
                 storageQuota={storageQuota}
                 onImportClick={() => importInputRef.current?.click()}
+                onImportFolderClick={() => folderInputRef.current?.click()}
                 onCreateClick={() => setCreateOpen(true)}
                 onOpenCommand={() => setCommandOpen(true)}
                 onOpenDocument={openDocumentInReader}
@@ -756,6 +859,7 @@ export default function App() {
                 documents={documents}
                 folders={folders}
                 onImportClick={() => importInputRef.current?.click()}
+                onImportFolderClick={() => folderInputRef.current?.click()}
                 onOpenDocument={openDocumentInReader}
                 onToggleStar={handleToggleStar}
                 onRenameDocument={(doc, title) => updateDocumentMeta(doc.id, { title })}
@@ -808,10 +912,32 @@ export default function App() {
               <div className="w-12 h-12 rounded-xl bg-red-50 dark:bg-red-950/40 text-[#DC2626] dark:text-red-400 flex items-center justify-center mx-auto">
                 <Upload className="w-6 h-6" />
               </div>
-              <h2 className="text-xl font-semibold">Drop PDFs to import</h2>
+              <h2 className="text-xl font-semibold">Drop files or folders to import</h2>
               <p className="text-sm text-[#5B6472] dark:text-[#94A3B8]">
-                Files are saved locally in your browser for instant offline reading and editing.
+                PDFs, Word, Excel, PowerPoint, text, and images are saved locally—and dropped folders keep their organization.
               </p>
+            </div>
+          </div>
+        )}
+
+        {/* Active Batch / Folder Import Progress Indicator */}
+        {importProgress && (
+          <div className="fixed top-4 right-4 z-50 w-72 rounded-xl bg-white dark:bg-[#191F2C] border border-[#E4E7EC] dark:border-[#252C3B] shadow-xl p-3.5 space-y-2 no-print animate-pdfly-in">
+            <div className="flex items-center justify-between gap-2 text-xs font-medium">
+              <span className="flex items-center gap-2">
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-[#DC2626]" />
+                Importing documents...
+              </span>
+              <span className="font-mono tabular-nums text-[#5B6472] dark:text-[#94A3B8]">
+                {importProgress.done + 1}/{importProgress.total}
+              </span>
+            </div>
+            <p className="text-[11px] text-[#5B6472] dark:text-[#94A3B8] truncate">{importProgress.current}</p>
+            <div className="h-1.5 rounded-full bg-[#F1F3F6] dark:bg-[#252C3B] overflow-hidden">
+              <div
+                className="h-full bg-[#DC2626] transition-all duration-200"
+                style={{ width: `${Math.max(8, Math.round(((importProgress.done + 1) / importProgress.total) * 100))}%` }}
+              />
             </div>
           </div>
         )}
@@ -824,6 +950,7 @@ export default function App() {
           darkMode={darkMode}
           onToggleTheme={toggleTheme}
           onImportClick={() => importInputRef.current?.click()}
+          onImportFolderClick={() => folderInputRef.current?.click()}
           onCreateClick={() => setCreateOpen(true)}
           onOpenDocument={openDocumentInReader}
           onOpenTool={(toolId) => {

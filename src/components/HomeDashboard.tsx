@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
   FilePlus2,
+  FolderUp,
   Upload,
   Search,
   Star,
@@ -28,6 +29,7 @@ interface HomeDashboardProps {
   storageUsed: number;
   storageQuota: number;
   onImportClick: () => void;
+  onImportFolderClick: () => void;
   onCreateClick: () => void;
   onOpenCommand: () => void;
   onOpenDocument: (doc: PdfDocumentRecord) => void;
@@ -64,6 +66,7 @@ export function HomeDashboard({
   storageUsed,
   storageQuota,
   onImportClick,
+  onImportFolderClick,
   onCreateClick,
   onOpenCommand,
   onOpenDocument,
@@ -124,7 +127,7 @@ export function HomeDashboard({
               {getGreeting()}, your PDF desk is ready.
             </h1>
             <p className="text-sm text-[#4B5563] dark:text-[#9CA3AF] leading-relaxed">
-              Open, edit, sign, convert, scan, and chat with your PDFs. Drag any PDF onto this window to import instantly.
+              Open, edit, sign, convert, scan, and chat with your documents. Drag any PDF, Word/Excel/image file, or folder onto this window to import.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
@@ -133,7 +136,14 @@ export function HomeDashboard({
               className="btn-tactile inline-flex items-center justify-center gap-2 px-5 py-2.5 min-h-[44px] text-sm font-semibold bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-xl shadow-[0_6px_16px_-6px_rgba(220,38,38,0.6)] whitespace-nowrap shrink-0"
             >
               <Upload className="w-4 h-4" />
-              Import PDF
+              Import Document
+            </button>
+            <button
+              onClick={onImportFolderClick}
+              className="btn-tactile inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-sm font-medium bg-[#F9FAFB] dark:bg-[#1E232D] hover:bg-red-50/60 dark:hover:bg-red-950/25 border border-[#E5E7EB] dark:border-[#2F3646] text-[#111827] dark:text-[#F3F4F6] rounded-xl whitespace-nowrap shrink-0"
+            >
+              <FolderUp className="w-4 h-4 text-[#DC2626]" />
+              Import Folder
             </button>
             <button
               onClick={onCreateClick}

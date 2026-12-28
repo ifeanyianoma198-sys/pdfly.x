@@ -28,6 +28,7 @@ interface FilesViewProps {
   documents: PdfDocumentRecord[];
   folders: PdfFolder[];
   onImportClick: () => void;
+  onImportFolderClick: () => void;
   onOpenDocument: (doc: PdfDocumentRecord) => void;
   onToggleStar: (doc: PdfDocumentRecord) => void;
   onRenameDocument: (doc: PdfDocumentRecord, newTitle: string) => void;
@@ -44,6 +45,7 @@ export function FilesView({
   documents,
   folders,
   onImportClick,
+  onImportFolderClick,
   onOpenDocument,
   onToggleStar,
   onRenameDocument,
@@ -146,7 +148,7 @@ export function FilesView({
             Organize documents into folders, manage selections, and restore deleted files.
           </p>
         </div>
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             onClick={() => setNewFolderOpen(true)}
             className="inline-flex items-center gap-2 px-3.5 py-2.5 min-h-[44px] text-sm font-medium bg-white dark:bg-[#121620] border border-[#E4E7EC] dark:border-[#252C3B] hover:bg-[#F1F3F6] dark:hover:bg-[#191F2C] rounded-lg whitespace-nowrap"
@@ -155,11 +157,18 @@ export function FilesView({
             New Folder
           </button>
           <button
+            onClick={onImportFolderClick}
+            className="inline-flex items-center gap-2 px-3.5 py-2.5 min-h-[44px] text-sm font-medium bg-white dark:bg-[#121620] border border-[#E4E7EC] dark:border-[#252C3B] hover:border-[#DC2626]/50 hover:bg-red-50/40 dark:hover:bg-red-950/20 rounded-lg whitespace-nowrap"
+          >
+            <FolderInput className="w-4 h-4 text-[#DC2626]" />
+            Import Folder
+          </button>
+          <button
             onClick={onImportClick}
             className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-sm font-medium bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-lg whitespace-nowrap"
           >
             <Upload className="w-4 h-4" />
-            Import
+            Import Files
           </button>
         </div>
       </div>
@@ -375,7 +384,7 @@ export function FilesView({
       {/* Document Table */}
       <div className="bg-white dark:bg-[#121620] border border-[#E4E7EC] dark:border-[#252C3B] rounded-xl overflow-hidden">
         {filtered.length === 0 ? (
-          <div className="p-12 text-center space-y-2">
+          <div className="p-12 text-center space-y-3">
             <PdfFileIcon className="w-10 h-10 mx-auto opacity-85" />
             <p className="text-sm font-medium">
               {scope === 'trash' ? 'Recently Deleted is empty' : 'No documents here'}
@@ -383,8 +392,26 @@ export function FilesView({
             <p className="text-xs text-[#5B6472] dark:text-[#94A3B8]">
               {scope === 'trash'
                 ? 'Deleted PDFs appear here so you can restore them anytime.'
-                : 'Import PDFs from your device or move existing documents into this view.'}
+                : 'Import PDFs, Word, Excel, PowerPoint, text, or image files—or import an entire folder.'}
             </p>
+            {scope !== 'trash' && (
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                <button
+                  onClick={onImportClick}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-lg"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  Import Files
+                </button>
+                <button
+                  onClick={onImportFolderClick}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-white dark:bg-[#121620] border border-[#E4E7EC] dark:border-[#252C3B] hover:border-[#DC2626]/50 rounded-lg"
+                >
+                  <FolderInput className="w-3.5 h-3.5 text-[#DC2626]" />
+                  Import Folder
+                </button>
+              </div>
+            )}
           </div>
         ) : (
           <div className="overflow-x-auto">

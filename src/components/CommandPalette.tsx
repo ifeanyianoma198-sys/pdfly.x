@@ -4,6 +4,7 @@ import {
   FilePlus2,
   FileText,
   FolderOpen,
+  FolderUp,
   Layers,
   Lock,
   Minimize2,
@@ -37,6 +38,7 @@ interface CommandPaletteProps {
   darkMode: boolean;
   onToggleTheme: () => void;
   onImportClick: () => void;
+  onImportFolderClick: () => void;
   onCreateClick: () => void;
   onOpenDocument: (doc: PdfDocumentRecord) => void;
   onOpenTool: (toolId: ToolId) => void;
@@ -50,6 +52,7 @@ export function CommandPalette({
   darkMode,
   onToggleTheme,
   onImportClick,
+  onImportFolderClick,
   onCreateClick,
   onOpenDocument,
   onOpenTool,
@@ -72,10 +75,18 @@ export function CommandPalette({
       {
         id: 'act-import',
         group: 'Actions',
-        title: 'Import PDF from device',
-        subtitle: 'Add one or more files locally',
+        title: 'Import document from device',
+        subtitle: 'PDF, Word, Excel, PowerPoint, text, or images',
         icon: Upload,
         run: onImportClick,
+      },
+      {
+        id: 'act-import-folder',
+        group: 'Actions',
+        title: 'Import folder of documents',
+        subtitle: 'Keep folder structure & auto-convert docs to PDF',
+        icon: FolderUp,
+        run: onImportFolderClick,
       },
       {
         id: 'act-create',
@@ -143,6 +154,7 @@ export function CommandPalette({
     documents,
     onCreateClick,
     onImportClick,
+    onImportFolderClick,
     onNavigate,
     onOpenDocument,
     onOpenTool,
