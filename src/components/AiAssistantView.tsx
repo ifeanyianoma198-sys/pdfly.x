@@ -174,7 +174,7 @@ export function AiAssistantView({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           documentTitle: docTitle || 'Uploaded PDF',
-          documentText: docText,
+          documentText: docText.slice(0, 80000),
           mode,
           prompt: promptText,
           history: messages.slice(-6).map((m) => ({ role: m.role, content: m.content })),

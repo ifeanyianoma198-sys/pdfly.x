@@ -49,6 +49,71 @@ function getGeminiClient(): GoogleGenAI | null {
   return new GoogleGenAI({ apiKey });
 }
 
+function getErrorStatus(error: unknown): number | undefined {
+  if (error && typeof error === 'object' && 'status' in error) {
+    const s = (error as { status?: unknown }).status;
+    if (typeof s === 'number') return s;
+  }
+  return undefined;
+}
+
+function isQuotaOrRateLimitError(error: unknown): boolean {
+  const status = getErrorStatus(error);
+  if (status === 429) return true;
+  const msg = error instanceof Error ? error.message.toUpperCase() : '';
+  return msg.includes('RESOURCE_EXHAUSTED') || msg.includes('RATE LIMIT') || msg.includes('QUOTA');
+}
+
+function isModelUnavailableError(error: unknown): boolean {
+  const status = getErrorStatus(error);
+  if (status === 404) return true;
+  const msg = error instanceof Error ? error.message.toUpperCase() : '';
+  return msg.includes('MODEL_NOT_FOUND') || msg.includes('NOT FOUND') || msg.includes('UNSUPPORTED MODEL');
+}
+
+function isAuthError(error: unknown): boolean {
+  const status = getErrorStatus(error);
+  if (status === 401 || status === 403) return true;
+  const msg = error instanceof Error ? error.message.toUpperCase() : '';
+  return msg.includes('API_KEY_INVALID') || msg.includes('PERMISSION_DENIED') || msg.includes('UNAUTHENTICATED');
+}
+
+async function createWithFallback(
+  ai: GoogleGenAI,
+  primaryModel: string,
+  buildParams: (model: string, compact: boolean) => Parameters<GoogleGenAI['interactions']['create']>[0]
+): Promise<{ output_text?: string }> {
+  const attempts: Array<{ model: string; compact: boolean }> = [
+    { model: primaryModel, compact: false },
+  ];
+  if (primaryModel !== 'gemini-3.5-flash-lite') {
+    attempts.push({ model: 'gemini-3.5-flash-lite', compact: false });
+    attempts.push({ model: 'gemini-3.5-flash-lite', compact: true });
+  } else {
+    attempts.push({ model: 'gemini-3.5-flash-lite', compact: true });
+  }
+
+  let lastError: unknown;
+  for (const attempt of attempts) {
+    try {
+      const result = await ai.interactions.create({
+        ...buildParams(attempt.model, attempt.compact),
+        stream: false,
+      } as Parameters<GoogleGenAI['interactions']['create']>[0]);
+      return result as { output_text?: string };
+    } catch (err) {
+      lastError = err;
+      if (isAuthError(err)) throw err;
+      if (isQuotaOrRateLimitError(err) || isModelUnavailableError(err)) {
+        console.warn(`Gemini attempt failed (${attempt.model}, compact=${attempt.compact}):`, err instanceof Error ? err.message : err);
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw lastError;
+}
+
 async function readJsonBody(req: VercelRequest): Promise<Record<string, unknown>> {
   if (req.body && typeof req.body === 'object' && !Buffer.isBuffer(req.body)) {
     return req.body as Record<string, unknown>;
@@ -102,29 +167,28 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return;
     }
 
-    const documentText =
-      typeof body.documentText === 'string' ? body.documentText.slice(0, 180000) : '';
+    const fullDocText =
+      typeof body.documentText === 'string' ? body.documentText.slice(0, 80000) : '';
+    const compactDocText = fullDocText.slice(0, 28000);
     const documentTitle =
       typeof body.documentTitle === 'string' ? body.documentTitle.slice(0, 200) : 'Untitled PDF';
     const prompt = typeof body.prompt === 'string' ? body.prompt.trim().slice(0, 8000) : '';
     const mode = typeof body.mode === 'string' && body.mode in MODE_PROMPTS ? body.mode : 'chat';
     const selectionText =
-      typeof body.selectionText === 'string' ? body.selectionText.trim().slice(0, 12000) : '';
-    const history = Array.isArray(body.history) ? body.history.slice(-8) : [];
+      typeof body.selectionText === 'string' ? body.selectionText.trim().slice(0, 10000) : '';
+    const history = Array.isArray(body.history) ? body.history.slice(-6) : [];
 
-    if (!documentText && !selectionText && !prompt) {
+    if (!fullDocText && !selectionText && !prompt) {
       res.status(400).json({ error: 'Please provide document content or a question.' });
       return;
     }
 
-    const model = process.env.GEMINI_MODEL || 'gemini-helium';
+    const primaryModel = process.env.GEMINI_MODEL || 'gemini-helium';
 
     if (mode === 'quiz') {
-      const quizInput = `Document Title: ${documentTitle}\n\nDocument Content:\n${documentText || selectionText}\n\nUser request: ${prompt || 'Create 6 multiple-choice questions testing comprehension of key facts and concepts in this document.'}`;
-
-      const interaction = await ai.interactions.create({
+      const interaction = await createWithFallback(ai, primaryModel, (model, compact) => ({
         model,
-        input: quizInput,
+        input: `Document Title: ${documentTitle}\n\nDocument Content:\n${(compact ? compactDocText : fullDocText) || selectionText}\n\nUser request: ${prompt || 'Create 6 multiple-choice questions testing comprehension of key facts and concepts in this document.'}`,
         system_instruction:
           'You are a careful educator creating quizzes grounded strictly in the provided PDF document. Return JSON only matching the requested schema. Every explanation must note the source page/section from the document if available.',
         response_format: {
@@ -154,7 +218,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         },
         generation_config: { thinking_level: 'low' },
         store: false,
-      });
+      }));
 
       const rawJson = interaction.output_text?.trim() || '{}';
       const quiz = JSON.parse(rawJson);
@@ -176,29 +240,32 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       )
       .map(
         (h: { role: 'user' | 'assistant'; content: string }) =>
-          `${h.role === 'user' ? 'User' : 'Assistant'}: ${h.content.slice(0, 2000)}`
+          `${h.role === 'user' ? 'User' : 'Assistant'}: ${h.content.slice(0, 1600)}`
       )
       .join('\n\n');
 
-    const composedPrompt = [
-      `Task directive: ${MODE_PROMPTS[mode]}`,
-      `Document Title: ${documentTitle}`,
-      documentText
-        ? `--- DOCUMENT CONTENT START ---\n${documentText}\n--- DOCUMENT CONTENT END ---`
-        : '(No document text was provided.)',
-      selectionText ? `Highlighted / Selected Excerpt:\n"""\n${selectionText}\n"""` : '',
-      historyText ? `Recent conversation:\n${historyText}` : '',
-      `User Request: ${prompt || MODE_PROMPTS[mode]}`,
-    ]
-      .filter(Boolean)
-      .join('\n\n');
+    const interaction = await createWithFallback(ai, primaryModel, (model, compact) => {
+      const docContent = compact ? compactDocText : fullDocText;
+      const composedPrompt = [
+        `Task directive: ${MODE_PROMPTS[mode]}`,
+        `Document Title: ${documentTitle}`,
+        docContent
+          ? `--- DOCUMENT CONTENT START ---\n${docContent}\n--- DOCUMENT CONTENT END ---`
+          : '(No document text was provided.)',
+        selectionText ? `Highlighted / Selected Excerpt:\n"""\n${selectionText}\n"""` : '',
+        historyText && !compact ? `Recent conversation:\n${historyText}` : '',
+        `User Request: ${prompt || MODE_PROMPTS[mode]}`,
+      ]
+        .filter(Boolean)
+        .join('\n\n');
 
-    const interaction = await ai.interactions.create({
-      model,
-      input: composedPrompt,
-      system_instruction: BASE_SYSTEM_INSTRUCTION,
-      generation_config: { thinking_level: 'low' },
-      store: false,
+      return {
+        model,
+        input: composedPrompt,
+        system_instruction: BASE_SYSTEM_INSTRUCTION,
+        generation_config: { thinking_level: 'low' },
+        store: false,
+      };
     });
 
     const answer = interaction.output_text?.trim();
@@ -211,18 +278,21 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   } catch (error) {
     const message = error instanceof Error ? error.message : 'AI request failed.';
     console.error('AI assist error:', message);
-    if (message.includes('API_KEY_INVALID') || message.includes('PERMISSION_DENIED')) {
+    if (isAuthError(error)) {
       res.status(403).json({
-        error: 'Invalid or unauthorized GEMINI_API_KEY. Please check your environment variable in Vercel.',
+        error: `Invalid or unauthorized GEMINI_API_KEY. Please check your key in Vercel Environment Variables. (${message.slice(0, 160)})`,
       });
       return;
     }
-    if (message.includes('RESOURCE_EXHAUSTED') || message.includes('429')) {
+    if (isQuotaOrRateLimitError(error)) {
+      const zeroLimit = /limit:\s*0\b/i.test(message);
       res.status(429).json({
-        error: 'AI quota limit reached. Please wait a moment or check your Gemini API billing quota.',
+        error: zeroLimit
+          ? 'Your Google Gemini API key has no available quota (limit: 0) for this model on its current plan. Try creating a fresh key in Google AI Studio or enabling billing, or set GEMINI_MODEL=gemini-3.5-flash-lite in Vercel.'
+          : `Gemini API rate limit reached on your API key. Wait ~60 seconds and try again. (${message.slice(0, 180)})`,
       });
       return;
     }
-    res.status(500).json({ error: `AI Assistant error: ${message}` });
+    res.status(500).json({ error: `AI Assistant error: ${message.slice(0, 220)}` });
   }
 }
