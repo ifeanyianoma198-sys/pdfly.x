@@ -851,11 +851,11 @@ export async function processScanPage(
       }
     }
 
-    // Step 2: Subtle unsharp mask makes small printed text & cursive handwriting razor sharp
+    // Step 2: Strong unsharp mask makes blurry handwriting & small print snap sharply into focus
     if (filter === 'bw') {
-      applyUnsharpMask(d, w, h, 0.58);
+      applyUnsharpMask(d, w, h, 0.72);
     } else if (filter === 'magic' || filter === 'enhance' || filter === 'grayscale') {
-      applyUnsharpMask(d, w, h, 0.44);
+      applyUnsharpMask(d, w, h, 0.48);
     }
 
     // Step 3: Tone curve / ink preservation / brightness & contrast
@@ -869,26 +869,24 @@ export async function processScanPage(
 
       if (filter === 'grayscale') {
         const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-        // Pure clean near-white paper above 232 while preserving smooth photo midtones
-        const v = lum >= 232 ? 255 : clampByte((lum - 128) * 1.2 + 132);
+        const v = lum >= 228 ? 255 : clampByte((lum - 128) * 1.28 + 128);
         r = v;
         g = v;
         b = v;
       } else if (filter === 'bw') {
-        // Weight darkest channel so blue/red/green ink & light pencil strokes stay bold & crisp
+        // Heavily weight darkest RGB channel so faint pencil, blue, and red pen strokes read bold & dark
         const lum = 0.299 * r + 0.587 * g + 0.114 * b;
         const inkMin = Math.min(r, g, b);
-        const combined = lum * 0.58 + inkMin * 0.42;
-        // Pure white paper above 204, deep crisp black ink below 146, smooth anti-aliased stroke edges in between
+        const combined = lum * 0.52 + inkMin * 0.48;
+        // Pure spotless white above 220, rich jet-black ink below 168, bold gamma curve in between
         let v: number;
-        if (combined >= 204) {
+        if (combined >= 220) {
           v = 255;
-        } else if (combined <= 146) {
+        } else if (combined <= 168) {
           v = 0;
         } else {
-          const t = (combined - 146) / (204 - 146);
-          const s = t * t * (3 - 2 * t);
-          v = Math.round(s * 255);
+          const t = (combined - 168) / (220 - 168);
+          v = Math.round(Math.pow(t, 1.9) * 255);
         }
         r = v;
         g = v;
@@ -900,29 +898,28 @@ export async function processScanPage(
         r = clampByte((r - avg) * satBoost + avg);
         g = clampByte((g - avg) * satBoost + avg);
         b = clampByte((b - avg) * satBoost + avg);
-        // Clean paper whitening curve
         const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-        if (lum > 222) {
-          const lift = (lum - 222) / 33;
-          r = clampByte(r + (255 - r) * lift * 0.9);
-          g = clampByte(g + (255 - g) * lift * 0.9);
-          b = clampByte(b + (255 - b) * lift * 0.9);
+        if (lum > 220) {
+          const lift = (lum - 220) / 35;
+          r = clampByte(r + (255 - r) * lift * 0.92);
+          g = clampByte(g + (255 - g) * lift * 0.92);
+          b = clampByte(b + (255 - b) * lift * 0.92);
         } else {
-          r = clampByte((r - 128) * 1.24 + 132);
-          g = clampByte((g - 128) * 1.24 + 132);
-          b = clampByte((b - 128) * 1.24 + 132);
+          r = clampByte((r - 128) * 1.28 + 130);
+          g = clampByte((g - 128) * 1.28 + 130);
+          b = clampByte((b - 128) * 1.28 + 130);
         }
       } else if (filter === 'enhance') {
         const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-        if (lum > 228) {
-          const lift = (lum - 228) / 27;
-          r = clampByte(r + (255 - r) * lift * 0.78);
-          g = clampByte(g + (255 - g) * lift * 0.78);
-          b = clampByte(b + (255 - b) * lift * 0.78);
+        if (lum > 226) {
+          const lift = (lum - 226) / 29;
+          r = clampByte(r + (255 - r) * lift * 0.85);
+          g = clampByte(g + (255 - g) * lift * 0.85);
+          b = clampByte(b + (255 - b) * lift * 0.85);
         } else {
-          r = clampByte((r - 128) * 1.15 + 134);
-          g = clampByte((g - 128) * 1.15 + 134);
-          b = clampByte((b - 128) * 1.15 + 134);
+          r = clampByte((r - 128) * 1.2 + 130);
+          g = clampByte((g - 128) * 1.2 + 130);
+          b = clampByte((b - 128) * 1.2 + 130);
         }
       }
 
@@ -935,6 +932,61 @@ export async function processScanPage(
       d[i] = r;
       d[i + 1] = g;
       d[i + 2] = b;
+    }
+
+    // Step 4: Clean isolated paper dust speckles & gently solidify thin handwriting strokes in B&W mode
+    if (filter === 'bw' && w > 4 && h > 4) {
+      const snap = new Uint8Array(w * h);
+      for (let i = 0; i < snap.length; i++) snap[i] = d[i * 4];
+
+      for (let y = 1; y < h - 1; y++) {
+        const row = y * w;
+        for (let x = 1; x < w - 1; x++) {
+          const idx = row + x;
+          const v = snap[idx];
+          const n0 = snap[idx - w - 1];
+          const n1 = snap[idx - w];
+          const n2 = snap[idx - w + 1];
+          const n3 = snap[idx - 1];
+          const n4 = snap[idx + 1];
+          const n5 = snap[idx + w - 1];
+          const n6 = snap[idx + w];
+          const n7 = snap[idx + w + 1];
+
+          // Kill isolated single-pixel speckles surrounded by pure white paper
+          if (v < 210) {
+            const whiteNeighbors =
+              (n0 > 235 ? 1 : 0) +
+              (n1 > 235 ? 1 : 0) +
+              (n2 > 235 ? 1 : 0) +
+              (n3 > 235 ? 1 : 0) +
+              (n4 > 235 ? 1 : 0) +
+              (n5 > 235 ? 1 : 0) +
+              (n6 > 235 ? 1 : 0) +
+              (n7 > 235 ? 1 : 0);
+            if (whiteNeighbors >= 7) {
+              const p = idx * 4;
+              d[p] = 255;
+              d[p + 1] = 255;
+              d[p + 2] = 255;
+              continue;
+            }
+          }
+
+          // Gently bolden faint gray edges touching real black ink strokes so handwriting reads solidly
+          if (v > 0 && v < 215) {
+            const darkNeighbors =
+              (n1 < 40 ? 1 : 0) + (n3 < 40 ? 1 : 0) + (n4 < 40 ? 1 : 0) + (n6 < 40 ? 1 : 0);
+            if (darkNeighbors >= 2) {
+              const darker = Math.max(0, Math.round(v * 0.45));
+              const p = idx * 4;
+              d[p] = darker;
+              d[p + 1] = darker;
+              d[p + 2] = darker;
+            }
+          }
+        }
+      }
     }
 
     ctx.putImageData(imageData, 0, 0);

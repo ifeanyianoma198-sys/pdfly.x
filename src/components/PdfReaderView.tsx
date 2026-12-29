@@ -9,6 +9,7 @@ import {
   Eraser,
   Highlighter,
   ImagePlus,
+  LayoutTemplate,
   Loader2,
   Maximize2,
   Minimize2,
@@ -46,7 +47,10 @@ import {
   type PdfSearchMatch,
 } from '../lib/pdfEngine';
 import { applyAnnotationsToPdf } from '../lib/pdfTools';
+import { buildReconstructedDocumentFromAi } from '../lib/documentReconstructor';
+import type { ReconstructedDocument } from '../types/reconstruct';
 import { SignatureModal } from './SignatureModal';
+import { ReconstructEditorModal } from './ReconstructEditorModal';
 
 type EditorTool =
   | 'select'
@@ -64,6 +68,7 @@ interface PdfReaderViewProps {
   onBack: () => void;
   onUpdateMeta: (updated: Partial<PdfDocumentRecord>) => void;
   onSaveBytes: (newBytes: Uint8Array, pageCount?: number) => Promise<void>;
+  onSaveNewPdf?: (title: string, bytes: Uint8Array, source: 'scanned') => Promise<PdfDocumentRecord | void>;
   onAskAi: (selection?: string) => void;
   onNotify: (type: 'success' | 'error' | 'info', msg: string) => void;
 }
@@ -550,6 +555,7 @@ export function PdfReaderView({
   onBack,
   onUpdateMeta,
   onSaveBytes,
+  onSaveNewPdf,
   onAskAi,
   onNotify,
 }: PdfReaderViewProps) {
@@ -570,6 +576,11 @@ export function PdfReaderView({
   const [textSize, setTextSize] = useState(14);
   const [annotations, setAnnotations] = useState<PdfAnnotationItem[]>([]);
   const [saving, setSaving] = useState(false);
+  const [reconstructing, setReconstructing] = useState(false);
+  const [reconstructEditorState, setReconstructEditorState] = useState<{
+    originalUrl: string;
+    doc: ReconstructedDocument;
+  } | null>(null);
   const [sigOpen, setSigOpen] = useState(false);
   const [passwordNeeded, setPasswordNeeded] = useState(false);
   const [passwordInput, setPasswordInput] = useState('');
@@ -817,6 +828,65 @@ export function PdfReaderView({
     onNotify('info', `Signature placed on page ${currentPage}. Drag it onto the line, then tap Save.`);
   };
 
+  const handleReconstructCurrentPage = async () => {
+    if (!pdfDoc || reconstructing) return;
+    setReconstructing(true);
+    onNotify('info', `Reading and reconstructing page ${currentPage} in clear black & white...`);
+    try {
+      const page = await pdfDoc.getPage(currentPage);
+      const vp1 = page.getViewport({ scale: 1 });
+      const maxSide = Math.max(vp1.width, vp1.height, 1);
+      const targetScale = Math.min(2.4, Math.max(1.2, 1800 / maxSide));
+      const vp = page.getViewport({ scale: targetScale });
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.floor(vp.width));
+      canvas.height = Math.max(1, Math.floor(vp.height));
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('Could not prepare page image for reconstruction.');
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      await page.render({ canvasContext: ctx, viewport: vp, canvas }).promise;
+      const pageDataUrl = canvas.toDataURL('image/jpeg', 0.9);
+
+      const res = await fetch('/api/ai/assist', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode: 'reconstruct',
+          prompt:
+            'Reconstruct this document page preserving its exact layout, columns, tables, headings, handwriting, and EVERY image/logo/diagram/chart/illustration/signature region with accurate bounding boxes (0..1000). Make unclear handwriting and faint words clean, bold, legible, and accurately transcribed without inventing info or changing names, numbers, dates, or prices.',
+          images: [{ dataUrl: pageDataUrl, mimeType: 'image/jpeg' }],
+        }),
+      });
+      const rawText = await res.text();
+      let payload: { error?: string; document?: Record<string, unknown> } = {};
+      try {
+        payload = rawText ? (JSON.parse(rawText) as typeof payload) : {};
+      } catch {
+        throw new Error(`AI reconstruction returned an invalid response (HTTP ${res.status}).`);
+      }
+      if (!res.ok || !payload.document) {
+        throw new Error(payload.error || 'Could not reconstruct this PDF page.');
+      }
+
+      const doc = await buildReconstructedDocumentFromAi(
+        payload.document as Parameters<typeof buildReconstructedDocumentFromAi>[0],
+        pageDataUrl,
+        'bw',
+        'A4'
+      );
+      setReconstructEditorState({ originalUrl: pageDataUrl, doc });
+      onNotify(
+        'success',
+        `Page ${currentPage} reconstructed in clean Black & White (${doc.blocks.length} sections).`
+      );
+    } catch (err) {
+      onNotify('error', err instanceof Error ? err.message : 'AI reconstruction failed.');
+    } finally {
+      setReconstructing(false);
+    }
+  };
+
   const isBookmarked = (documentRecord.bookmarks || []).includes(currentPage);
 
   return (
@@ -919,6 +989,19 @@ export function PdfReaderView({
             }`}
           >
             {darkReading ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+          </button>
+          <button
+            onClick={handleReconstructCurrentPage}
+            disabled={!pdfDoc || reconstructing}
+            title="Read & reconstruct this page clearly in Black & White"
+            className="hidden sm:inline-flex items-center gap-1.5 px-3 h-9 text-xs font-medium bg-[#111827] dark:bg-white hover:bg-black dark:hover:bg-neutral-200 text-white dark:text-[#111827] rounded-lg whitespace-nowrap disabled:opacity-55"
+          >
+            {reconstructing ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <LayoutTemplate className="w-3.5 h-3.5" />
+            )}
+            {reconstructing ? 'Cleaning...' : 'Reconstruct'}
           </button>
           <button
             onClick={() => {
@@ -1356,6 +1439,19 @@ export function PdfReaderView({
         </div>
         <div className="flex items-center gap-1">
           <button
+            onClick={handleReconstructCurrentPage}
+            disabled={!pdfDoc || reconstructing}
+            aria-label="Reconstruct page clearly"
+            title="Reconstruct page in clean B&W"
+            className="w-8 h-8 flex items-center justify-center rounded-lg text-[#111827] dark:text-white disabled:opacity-50"
+          >
+            {reconstructing ? (
+              <Loader2 className="w-4 h-4 animate-spin text-[#DC2626]" />
+            ) : (
+              <LayoutTemplate className="w-4 h-4" />
+            )}
+          </button>
+          <button
             onClick={() => {
               const sel = window.getSelection()?.toString() || '';
               onAskAi(sel);
@@ -1391,6 +1487,24 @@ export function PdfReaderView({
         open={sigOpen}
         onClose={() => setSigOpen(false)}
         onConfirm={handleSignatureConfirm}
+      />
+
+      <ReconstructEditorModal
+        open={Boolean(reconstructEditorState)}
+        originalImageUrl={reconstructEditorState?.originalUrl || ''}
+        initialDoc={reconstructEditorState?.doc || null}
+        onClose={() => setReconstructEditorState(null)}
+        onSaveToLibrary={async (pdfTitle, bytes) => {
+          if (onSaveNewPdf) {
+            await onSaveNewPdf(pdfTitle, bytes, 'scanned');
+            onNotify('success', `Saved reconstructed PDF "${pdfTitle}" to your Library.`);
+          } else {
+            await onSaveBytes(bytes, 1);
+            setCurrentBytes(bytes);
+            onNotify('success', 'Saved reconstructed PDF.');
+          }
+        }}
+        onNotify={onNotify}
       />
     </div>
   );

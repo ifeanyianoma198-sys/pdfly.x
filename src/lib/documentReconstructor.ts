@@ -403,12 +403,12 @@ export async function exportReconstructedPdf(
   const scaleFromA4 = paper.width / PAPER_SIZES_PT.A4.width;
 
   const isGrayTheme = docData.colorMode === 'bw' || docData.colorMode === 'grayscale';
-  const inkPrimary = rgb(0.06, 0.06, 0.07);
-  const inkBody = rgb(0.12, 0.13, 0.15);
-  const inkMuted = rgb(0.38, 0.4, 0.44);
-  const ruleCol = isGrayTheme ? rgb(0.25, 0.25, 0.25) : rgb(0.75, 0.77, 0.8);
-  const tableHeaderFill = isGrayTheme ? rgb(0.93, 0.93, 0.93) : rgb(0.95, 0.96, 0.98);
-  const tableBorderCol = isGrayTheme ? rgb(0.45, 0.45, 0.45) : rgb(0.78, 0.8, 0.84);
+  const inkPrimary = docData.colorMode === 'bw' ? rgb(0, 0, 0) : rgb(0.05, 0.05, 0.06);
+  const inkBody = docData.colorMode === 'bw' ? rgb(0, 0, 0) : rgb(0.09, 0.1, 0.12);
+  const inkMuted = docData.colorMode === 'bw' ? rgb(0.18, 0.18, 0.18) : rgb(0.35, 0.37, 0.41);
+  const ruleCol = isGrayTheme ? rgb(0.15, 0.15, 0.15) : rgb(0.75, 0.77, 0.8);
+  const tableHeaderFill = isGrayTheme ? rgb(0.92, 0.92, 0.92) : rgb(0.95, 0.96, 0.98);
+  const tableBorderCol = isGrayTheme ? rgb(0.28, 0.28, 0.28) : rgb(0.78, 0.8, 0.84);
 
   // Subtle pure-white page background
   page.drawRectangle({ x: 0, y: 0, width: paper.width, height: paper.height, color: rgb(1, 1, 1) });
@@ -660,12 +660,12 @@ export async function exportReconstructedImage(
           ctx.fillStyle = isGrayTheme ? '#ececec' : '#f1f5f9';
           ctx.fillRect(bx, cy, bw, rh);
         }
-        ctx.strokeStyle = isGrayTheme ? '#666666' : '#cbd5e1';
+        ctx.strokeStyle = isGrayTheme ? '#333333' : '#cbd5e1';
         ctx.lineWidth = 1;
         for (let cIdx = 0; cIdx < colCount; cIdx++) {
           const cx = bx + cIdx * colW;
           ctx.strokeRect(cx, cy, colW, rh);
-          ctx.fillStyle = '#111827';
+          ctx.fillStyle = isGrayTheme ? '#000000' : '#111827';
           ctx.textAlign = 'left';
           ctx.textBaseline = 'top';
           cellLines[cIdx].forEach((ln, li) => {
@@ -693,7 +693,14 @@ export async function exportReconstructedImage(
     }
 
     const lineH = fontPx * (blk.type === 'heading' ? 1.2 : 1.32);
-    ctx.fillStyle = blk.type === 'footer' ? '#52525b' : '#111111';
+    ctx.fillStyle =
+      blk.type === 'footer'
+        ? isGrayTheme
+          ? '#27272a'
+          : '#52525b'
+        : isGrayTheme
+          ? '#000000'
+          : '#111111';
     ctx.textBaseline = 'top';
     ctx.textAlign = blk.align;
     const tx = blk.align === 'center' ? bx + bw / 2 : blk.align === 'right' ? bx + bw : bx;

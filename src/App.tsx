@@ -977,6 +977,9 @@ export default function App() {
             }}
             onUpdateMeta={(partial) => updateDocumentMeta(readerDoc.id, partial)}
             onSaveBytes={handleSaveReaderBytes}
+            onSaveNewPdf={async (title, bytes, src) => {
+              return saveNewPdfRecord(title, bytes, src);
+            }}
             onAskAi={(sel) => {
               setAiInitialDocId(readerDoc.id);
               setAiInitialExcerpt(sel || undefined);
