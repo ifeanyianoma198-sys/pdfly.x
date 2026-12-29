@@ -78,6 +78,7 @@ interface PdfPageCanvasProps {
   textSize: number;
   annotations: PdfAnnotationItem[];
   onAddAnnotation: (ann: PdfAnnotationItem) => void;
+  onUpdateAnnotation: (id: string, patch: Partial<PdfAnnotationItem>) => void;
   onRemoveAnnotation: (id: string) => void;
   onVisible?: (page: number) => void;
 }
@@ -92,6 +93,7 @@ function PdfPageCanvas({
   textSize,
   annotations,
   onAddAnnotation,
+  onUpdateAnnotation,
   onRemoveAnnotation,
   onVisible,
 }: PdfPageCanvasProps) {
@@ -105,6 +107,7 @@ function PdfPageCanvas({
   const [freePoints, setFreePoints] = useState<Array<{ x: number; y: number }>>([]);
   const [inlineTextPos, setInlineTextPos] = useState<{ x: number; y: number } | null>(null);
   const [inlineTextVal, setInlineTextVal] = useState('');
+  const [movingAnn, setMovingAnn] = useState<{ id: string; startX: number; startY: number; origX: number; origY: number } | null>(null);
 
   // Track visible page for reading progress auto-save
   useEffect(() => {
@@ -208,6 +211,18 @@ function PdfPageCanvas({
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (movingAnn) {
+      const rect = wrapperRef.current?.getBoundingClientRect();
+      if (rect && rect.width > 0 && rect.height > 0) {
+        const dx = (e.clientX - movingAnn.startX) / rect.width;
+        const dy = (e.clientY - movingAnn.startY) / rect.height;
+        onUpdateAnnotation(movingAnn.id, {
+          x: Math.max(0, Math.min(0.95, movingAnn.origX + dx)),
+          y: Math.max(0, Math.min(0.95, movingAnn.origY + dy)),
+        });
+      }
+      return;
+    }
     if (activeTool === 'select') return;
     if (activeTool === 'draw' && freePoints.length > 0) {
       setFreePoints((prev) => [...prev, normPos(e)]);
@@ -219,6 +234,10 @@ function PdfPageCanvas({
   };
 
   const handlePointerUp = () => {
+    if (movingAnn) {
+      setMovingAnn(null);
+      return;
+    }
     if (activeTool === 'draw' && freePoints.length > 1) {
       onAddAnnotation({
         id: `ann_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -302,10 +321,11 @@ function PdfPageCanvas({
 
       {/* Interactive Annotation Overlay */}
       <div
-        className={`absolute inset-0 ${activeTool !== 'select' ? 'pointer-events-auto cursor-crosshair touch-none' : 'pointer-events-none'}`}
+        className={`absolute inset-0 ${activeTool !== 'select' || movingAnn ? 'pointer-events-auto cursor-crosshair touch-none' : 'pointer-events-none'}`}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerUp}
       >
         {/* Existing annotations */}
         {pageAnns.map((ann) => {
@@ -336,21 +356,30 @@ function PdfPageCanvas({
             return (
               <div
                 key={ann.id}
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  (e.currentTarget as HTMLDivElement).setPointerCapture(e.pointerId);
+                  setMovingAnn({ id: ann.id, startX: e.clientX, startY: e.clientY, origX: ann.x, origY: ann.y });
+                }}
+                onPointerMove={handlePointerMove}
+                onPointerUp={handlePointerUp}
                 style={{
                   left: `${ann.x * 100}%`,
                   top: `${ann.y * 100}%`,
                   color: ann.color || '#111827',
                   fontSize: `${(ann.fontSize || 14) * scale}px`,
                 }}
-                className="group absolute pointer-events-auto whitespace-pre-wrap leading-tight font-sans px-0.5 rounded hover:ring-1 hover:ring-red-400"
+                className="group absolute pointer-events-auto whitespace-pre-wrap leading-tight font-sans px-1 py-0.5 rounded ring-1 ring-red-400/50 sm:ring-transparent sm:hover:ring-red-400 cursor-move touch-none select-none"
+                title="Drag to move"
               >
                 {ann.text}
                 <button
+                  onPointerDown={(e) => e.stopPropagation()}
                   onClick={(e) => {
                     e.stopPropagation();
                     onRemoveAnnotation(ann.id);
                   }}
-                  className="hidden group-hover:flex -top-3 -right-3 absolute w-5 h-5 items-center justify-center rounded-full bg-red-600 text-white"
+                  className="flex sm:hidden sm:group-hover:flex -top-3 -right-3 absolute w-5 h-5 items-center justify-center rounded-full bg-red-600 text-white shadow"
                   title="Remove"
                 >
                   <X className="w-3 h-3" />
@@ -363,25 +392,35 @@ function PdfPageCanvas({
             return (
               <div
                 key={ann.id}
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  (e.currentTarget as HTMLDivElement).setPointerCapture(e.pointerId);
+                  setMovingAnn({ id: ann.id, startX: e.clientX, startY: e.clientY, origX: ann.x, origY: ann.y });
+                }}
+                onPointerMove={handlePointerMove}
+                onPointerUp={handlePointerUp}
                 style={{
                   left: `${ann.x * 100}%`,
                   top: `${ann.y * 100}%`,
                   width: `${(ann.width || 0.25) * 100}%`,
                   height: `${(ann.height || 0.1) * 100}%`,
                 }}
-                className="group absolute pointer-events-auto hover:ring-1 hover:ring-red-500"
+                className="group absolute pointer-events-auto ring-1 ring-dashed ring-red-400/60 sm:ring-transparent sm:hover:ring-red-500 cursor-move touch-none select-none"
+                title="Drag to position"
               >
                 <img
                   src={ann.imageDataUrl}
                   alt={ann.type}
+                  draggable={false}
                   className="w-full h-full object-contain pointer-events-none"
                 />
                 <button
+                  onPointerDown={(e) => e.stopPropagation()}
                   onClick={(e) => {
                     e.stopPropagation();
                     onRemoveAnnotation(ann.id);
                   }}
-                  className="hidden group-hover:flex -top-2.5 -right-2.5 absolute w-5 h-5 items-center justify-center rounded-full bg-red-600 text-white"
+                  className="flex sm:hidden sm:group-hover:flex -top-2.5 -right-2.5 absolute w-5 h-5 items-center justify-center rounded-full bg-red-600 text-white shadow"
                   title="Remove"
                 >
                   <X className="w-3 h-3" />
@@ -556,6 +595,18 @@ export function PdfReaderView({
       setPageCount(doc.numPages);
       setThumbs({});
 
+      // Automatically fit the first page cleanly to the available screen width
+      try {
+        const firstPage = await doc.getPage(1);
+        const vp1 = firstPage.getViewport({ scale: 1 });
+        const sidebarOffset = window.innerWidth >= 1024 ? 240 : 0;
+        const availW = Math.max(260, window.innerWidth - sidebarOffset - (window.innerWidth < 640 ? 28 : 80));
+        const fit = Math.max(0.42, Math.min(1.35, Number((availW / Math.max(vp1.width, 1)).toFixed(2))));
+        setScale(fit);
+      } catch {
+        // leave default scale
+      }
+
       // Jump to saved reading progress after render
       const savedPage = Math.min(Math.max(1, documentRecord.lastPage || 1), doc.numPages);
       setCurrentPage(savedPage);
@@ -694,6 +745,33 @@ export function PdfReaderView({
     }
   };
 
+  const ensureSavedBytes = async (): Promise<Uint8Array> => {
+    if (!annotations.length) return currentBytes;
+    setSaving(true);
+    try {
+      const nextBytes = await applyAnnotationsToPdf(currentBytes, annotations, true);
+      await onSaveBytes(nextBytes, pageCount);
+      setCurrentBytes(nextBytes);
+      setAnnotations([]);
+      return nextBytes;
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleFitWidth = async () => {
+    if (!pdfDoc) return;
+    try {
+      const p = await pdfDoc.getPage(currentPage);
+      const vp1 = p.getViewport({ scale: 1 });
+      const sidebarOffset = showSidebar && window.innerWidth >= 1024 ? 240 : 0;
+      const availW = Math.max(260, window.innerWidth - sidebarOffset - (window.innerWidth < 640 ? 28 : 80));
+      setScale(Math.max(0.42, Math.min(2.0, Number((availW / Math.max(vp1.width, 1)).toFixed(2)))));
+    } catch {
+      // ignore
+    }
+  };
+
   const handleImageInsert = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -708,12 +786,13 @@ export function PdfReaderView({
             type: 'image',
             x: 0.25,
             y: 0.25,
-            width: 0.35,
+            width: 0.36,
             height: 0.22,
             imageDataUrl: reader.result as string,
           },
         ]);
-        onNotify('info', `Image added to page ${currentPage}. Click Save to embed permanently.`);
+        setActiveTool('select');
+        onNotify('info', `Image added to page ${currentPage}. Drag to position, then tap Save.`);
       }
     };
     reader.readAsDataURL(file);
@@ -727,14 +806,15 @@ export function PdfReaderView({
         id: `sig_${Date.now()}`,
         page: currentPage,
         type: 'signature',
-        x: 0.56,
-        y: 0.72,
-        width: 0.3,
-        height: 0.1,
+        x: 0.52,
+        y: 0.7,
+        width: 0.32,
+        height: 0.11,
         imageDataUrl: dataUrl,
       },
     ]);
-    onNotify('info', `Signature placed on page ${currentPage}. Click Save to finalize.`);
+    setActiveTool('select');
+    onNotify('info', `Signature placed on page ${currentPage}. Drag it onto the line, then tap Save.`);
   };
 
   const isBookmarked = (documentRecord.bookmarks || []).includes(currentPage);
@@ -809,6 +889,13 @@ export function PdfReaderView({
           >
             <ZoomIn className="w-3.5 h-3.5" />
           </button>
+          <button
+            onClick={handleFitWidth}
+            title="Fit page width"
+            className="px-2 h-7 text-[11px] font-medium rounded hover:bg-white dark:hover:bg-[#121620] text-[#5B6472] dark:text-[#94A3B8]"
+          >
+            Fit
+          </button>
         </div>
 
         {/* Right Reader Actions */}
@@ -845,7 +932,14 @@ export function PdfReaderView({
             AI
           </button>
           <button
-            onClick={() => printPdfBytes(currentBytes)}
+            onClick={async () => {
+              try {
+                const bytes = await ensureSavedBytes();
+                printPdfBytes(bytes);
+              } catch (err) {
+                onNotify('error', err instanceof Error ? err.message : 'Failed to prepare PDF for printing.');
+              }
+            }}
             title="Print PDF"
             aria-label="Print PDF"
             className="hidden sm:flex min-w-[38px] min-h-[38px] items-center justify-center rounded-lg text-[#5B6472] dark:text-[#94A3B8] hover:bg-[#F1F3F6] dark:hover:bg-[#191F2C]"
@@ -854,12 +948,17 @@ export function PdfReaderView({
           </button>
           <button
             onClick={async () => {
-              const res = await shareOrDownloadFile(currentBytes, documentRecord.fileName);
-              onNotify('success', res === 'shared' ? 'Shared PDF.' : 'Downloaded PDF.');
+              try {
+                const bytes = await ensureSavedBytes();
+                const res = await shareOrDownloadFile(bytes, documentRecord.fileName);
+                onNotify('success', res === 'shared' ? 'Shared PDF.' : 'Downloaded PDF.');
+              } catch (err) {
+                onNotify('error', err instanceof Error ? err.message : 'Share failed.');
+              }
             }}
             title="Share PDF"
             aria-label="Share PDF"
-            className="hidden sm:flex min-w-[38px] min-h-[38px] items-center justify-center rounded-lg text-[#5B6472] dark:text-[#94A3B8] hover:bg-[#F1F3F6] dark:hover:bg-[#191F2C]"
+            className="flex min-w-[38px] min-h-[38px] items-center justify-center rounded-lg text-[#5B6472] dark:text-[#94A3B8] hover:bg-[#F1F3F6] dark:hover:bg-[#191F2C]"
           >
             <Share2 className="w-4 h-4" />
           </button>
@@ -882,7 +981,14 @@ export function PdfReaderView({
             </button>
           ) : (
             <button
-              onClick={() => downloadBytes(currentBytes, documentRecord.fileName)}
+              onClick={async () => {
+                try {
+                  const bytes = await ensureSavedBytes();
+                  downloadBytes(bytes, documentRecord.fileName);
+                } catch (err) {
+                  onNotify('error', err instanceof Error ? err.message : 'Download failed.');
+                }
+              }}
               className="inline-flex items-center gap-1.5 px-3 h-9 text-xs font-medium bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-lg whitespace-nowrap"
             >
               <Download className="w-3.5 h-3.5" />
@@ -891,6 +997,30 @@ export function PdfReaderView({
           )}
         </div>
       </header>
+
+      {/* Clear Unsaved Edits Banner for first-time users */}
+      {annotations.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 bg-amber-50 dark:bg-amber-950/40 border-b border-amber-200 dark:border-amber-800/50 text-xs text-amber-900 dark:text-amber-200 shrink-0">
+          <span>
+            {annotations.length} unsaved edit{annotations.length === 1 ? '' : 's'} — tap <strong>Save</strong> to embed them permanently into this PDF.
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setAnnotations([])}
+              className="px-2.5 py-1 rounded bg-white/80 dark:bg-[#191F2C] border border-amber-300 dark:border-amber-700 font-medium"
+            >
+              Discard
+            </button>
+            <button
+              disabled={saving}
+              onClick={() => handleSaveAnnotatedPdf(false)}
+              className="px-3 py-1 rounded bg-[#DC2626] text-white font-semibold disabled:opacity-60"
+            >
+              {saving ? 'Saving...' : 'Save Now'}
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Secondary Edit / Annotate / Sign / Redact Toolbar */}
       <div className="flex items-center justify-between gap-3 px-3 sm:px-4 h-11 bg-white dark:bg-[#121620] border-b border-[#E4E7EC] dark:border-[#252C3B] overflow-x-auto shrink-0">
@@ -956,12 +1086,12 @@ export function PdfReaderView({
             </select>
           )}
           <div className="flex items-center gap-1">
-            {['#DC2626', '#111827', '#DC2626', '#059669'].map((col) => (
+            {['#DC2626', '#111827', '#2563EB', '#059669'].map((col) => (
               <button
                 key={col}
                 onClick={() => setActiveColor(col)}
                 className={`w-5 h-5 rounded-full border-2 ${
-                  activeColor === col ? 'border-[#DC2626] scale-110' : 'border-white dark:border-[#121620]'
+                  activeColor === col ? 'border-[#DC2626] ring-1 ring-[#DC2626]/40 scale-110' : 'border-white dark:border-[#121620]'
                 }`}
                 style={{ backgroundColor: col }}
                 aria-label={`Color ${col}`}
@@ -1022,6 +1152,13 @@ export function PdfReaderView({
                   {st.label}
                 </button>
               ))}
+              <button
+                onClick={() => setShowSidebar(false)}
+                aria-label="Close sidebar"
+                className="lg:hidden p-1.5 rounded-md text-[#5B6472] hover:bg-[#F1F3F6] dark:hover:bg-[#191F2C]"
+              >
+                <X className="w-4 h-4" />
+              </button>
             </div>
 
             <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
@@ -1181,7 +1318,13 @@ export function PdfReaderView({
                 activeColor={activeColor}
                 textSize={textSize}
                 annotations={annotations}
-                onAddAnnotation={(ann) => setAnnotations((prev) => [...prev, ann])}
+                onAddAnnotation={(ann) => {
+                  setAnnotations((prev) => [...prev, ann]);
+                  if (ann.type === 'text') setActiveTool('select');
+                }}
+                onUpdateAnnotation={(id, patch) =>
+                  setAnnotations((prev) => prev.map((a) => (a.id === id ? { ...a, ...patch } : a)))
+                }
                 onRemoveAnnotation={(id) => setAnnotations((prev) => prev.filter((a) => a.id !== id))}
                 onVisible={handleVisiblePage}
               />
@@ -1213,15 +1356,31 @@ export function PdfReaderView({
         </div>
         <div className="flex items-center gap-1">
           <button
-            onClick={() => setScale((s) => Math.max(0.45, Number((s - 0.12).toFixed(2))))}
-            className="w-9 h-9 flex items-center justify-center rounded-lg"
+            onClick={() => {
+              const sel = window.getSelection()?.toString() || '';
+              onAskAi(sel);
+            }}
+            aria-label="Ask AI"
+            className="w-8 h-8 flex items-center justify-center rounded-lg text-[#DC2626]"
+          >
+            <Brain className="w-4 h-4" />
+          </button>
+          <button
+            onClick={handleFitWidth}
+            className="px-2 h-8 text-[11px] font-medium rounded-lg text-[#5B6472] dark:text-[#94A3B8]"
+          >
+            Fit
+          </button>
+          <button
+            onClick={() => setScale((s) => Math.max(0.42, Number((s - 0.12).toFixed(2))))}
+            className="w-8 h-8 flex items-center justify-center rounded-lg"
           >
             <ZoomOut className="w-4 h-4" />
           </button>
           <span className="text-xs font-mono tabular-nums">{Math.round(scale * 100)}%</span>
           <button
             onClick={() => setScale((s) => Math.min(2.2, Number((s + 0.12).toFixed(2))))}
-            className="w-9 h-9 flex items-center justify-center rounded-lg"
+            className="w-8 h-8 flex items-center justify-center rounded-lg"
           >
             <ZoomIn className="w-4 h-4" />
           </button>

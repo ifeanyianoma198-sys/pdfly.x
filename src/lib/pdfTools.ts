@@ -104,7 +104,14 @@ export async function applyAnnotationsToPdf(
       const fontSize = Math.max(8, Math.min(72, ann.fontSize || 14));
       const lines = ann.text.split('\n');
       lines.forEach((line, idx) => {
-        page.drawText(line, {
+        const safeLine = line
+          .replace(/[–—−]/g, '-')
+          .replace(/[“”]/g, '"')
+          .replace(/[‘’]/g, "'")
+          .replace(/×/g, '×')
+          .replace(/[^\x20-\x7E\xA0-\xFF]/g, '');
+        if (!safeLine) return;
+        page.drawText(safeLine, {
           x: px,
           y: py - fontSize - idx * (fontSize * 1.25),
           size: fontSize,
@@ -169,13 +176,37 @@ export async function applyAnnotationsToPdf(
         });
       }
     } else if ((ann.type === 'image' || ann.type === 'signature') && ann.imageDataUrl) {
-      const { bytes: imgBytes, isPng } = await dataUrlToUint8(ann.imageDataUrl);
+      // Ensure WebP/GIF/SVG image data URLs convert cleanly to PNG before embedding in PDF
+      let safeDataUrl = ann.imageDataUrl;
+      if (!safeDataUrl.startsWith('data:image/png') && !safeDataUrl.startsWith('data:image/jpeg') && !safeDataUrl.startsWith('data:image/jpg')) {
+        const imgEl = await new Promise<HTMLImageElement>((resolve, reject) => {
+          const el = new Image();
+          el.onload = () => resolve(el);
+          el.onerror = () => reject(new Error('Could not decode inserted image.'));
+          el.src = safeDataUrl;
+        });
+        const c = document.createElement('canvas');
+        c.width = imgEl.naturalWidth || 400;
+        c.height = imgEl.naturalHeight || 200;
+        const cctx = c.getContext('2d');
+        if (cctx) {
+          cctx.drawImage(imgEl, 0, 0);
+          safeDataUrl = c.toDataURL('image/png');
+        }
+      }
+      const { bytes: imgBytes, isPng } = await dataUrlToUint8(safeDataUrl);
       const img = isPng ? await doc.embedPng(imgBytes) : await doc.embedJpg(imgBytes);
+      // Preserve natural aspect ratio (object-contain) inside the placed bounding box
+      const fitScale = Math.min(rw / Math.max(img.width, 1), rh / Math.max(img.height, 1));
+      const drawW = img.width * fitScale;
+      const drawH = img.height * fitScale;
+      const drawX = px + (rw - drawW) / 2;
+      const drawY = py - rh + (rh - drawH) / 2;
       page.drawImage(img, {
-        x: px,
-        y: py - rh,
-        width: rw,
-        height: rh,
+        x: drawX,
+        y: drawY,
+        width: drawW,
+        height: drawH,
         opacity: ann.opacity ?? 1,
       });
     }
