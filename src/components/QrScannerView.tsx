@@ -205,6 +205,11 @@ export function QrScannerView({
   const [deviceIdx, setDeviceIdx] = useState(0);
   const [torchOn, setTorchOn] = useState(false);
   const [torchSupported, setTorchSupported] = useState(false);
+  const [scanPhase, setScanPhase] = useState<'idle' | 'looking' | 'detecting' | 'reading' | 'success'>('idle');
+  const [pageHidden, setPageHidden] = useState(false);
+  const scanCommittedRef = useRef(false);
+  const detectTimerRef = useRef<number | null>(null);
+  const successTimerRef = useRef<number | null>(null);
 
   // Gallery / PDF scan state
   const galleryInputRef = useRef<HTMLInputElement | null>(null);
@@ -246,7 +251,20 @@ export function QrScannerView({
     if (!insertDocId && activeDocs[0]) setInsertDocId(activeDocs[0].id);
   }, [activeDocs, selectedScanDocId, qrPdfDocId, insertDocId]);
 
+  const clearTimers = useCallback(() => {
+    if (detectTimerRef.current !== null) {
+      window.clearTimeout(detectTimerRef.current);
+      detectTimerRef.current = null;
+    }
+    if (successTimerRef.current !== null) {
+      window.clearTimeout(successTimerRef.current);
+      successTimerRef.current = null;
+    }
+  }, []);
+
   const stopCamera = useCallback(() => {
+    clearTimers();
+    scanCommittedRef.current = false;
     try {
       readerRef.current?.reset();
     } catch {
@@ -261,12 +279,16 @@ export function QrScannerView({
       videoRef.current.srcObject = null;
     }
     setCameraActive(false);
+    setScanPhase('idle');
     setTorchOn(false);
     setTorchSupported(false);
-  }, []);
+  }, [clearTimers]);
 
   useEffect(() => {
+    const onVis = () => setPageHidden(document.hidden);
+    document.addEventListener('visibilitychange', onVis);
     return () => {
+      document.removeEventListener('visibilitychange', onVis);
       stopCamera();
     };
   }, [stopCamera]);
@@ -332,13 +354,20 @@ export function QrScannerView({
         }
         videoEl.srcObject = stream;
         await videoEl.play();
+        scanCommittedRef.current = false;
         setCameraActive(true);
+        setScanPhase('looking');
 
-        const reader = new BrowserMultiFormatReader(hints, 180);
+        const reader = new BrowserMultiFormatReader(hints, 160);
         readerRef.current = reader;
 
-        reader.decodeFromStream(stream, videoEl, (result) => {
+        reader.decodeFromStream(stream, videoEl, (result, err) => {
+          if (scanCommittedRef.current) return;
+
           if (result) {
+            scanCommittedRef.current = true;
+            clearTimers();
+            setScanPhase('reading');
             const rec: ScanRecord = {
               id: `scan_${Date.now()}`,
               format: formatName(result.getBarcodeFormat()),
@@ -347,10 +376,28 @@ export function QrScannerView({
               source: 'camera',
             };
             pushHistoryRecord(rec);
-            setActiveResult(rec);
-            stopCamera();
             if (navigator.vibrate) navigator.vibrate(60);
-            onNotify('success', `Scanned ${rec.format}.`);
+
+            // Brief real confirmation phase: Reading -> Scan successful -> Results screen
+            window.setTimeout(() => {
+              setScanPhase('success');
+              successTimerRef.current = window.setTimeout(() => {
+                setActiveResult(rec);
+                stopCamera();
+                onNotify('success', `Scanned ${rec.format}.`);
+              }, 760);
+            }, 180);
+            return;
+          }
+
+          // Real ZXing candidate detection: ChecksumException or FormatException means a code-like pattern was spotted
+          const errName = (err as { name?: string } | undefined)?.name || '';
+          if (errName === 'ChecksumException' || errName === 'FormatException') {
+            setScanPhase('detecting');
+            if (detectTimerRef.current !== null) window.clearTimeout(detectTimerRef.current);
+            detectTimerRef.current = window.setTimeout(() => {
+              if (!scanCommittedRef.current) setScanPhase('looking');
+            }, 520);
           }
         });
       } catch (err) {
@@ -829,25 +876,98 @@ export function QrScannerView({
 
       {/* LIVE CAMERA SCANNER (QR & Barcode) */}
       {(tab === 'qr' || tab === 'barcode') && (
-        <div className="rounded-2xl bg-[#0D1017] border border-[#232A38] overflow-hidden p-4 sm:p-6 space-y-4 text-white">
+        <div className="rounded-2xl bg-[#0B0E14] border border-[#1E2634] overflow-hidden p-4 sm:p-6 space-y-4 text-white">
           <div className="relative mx-auto max-w-lg aspect-[4/3] rounded-2xl overflow-hidden bg-black flex items-center justify-center">
             <video ref={videoRef} playsInline muted className="w-full h-full object-cover" />
 
-            {/* Centered Viewfinder Overlay */}
+            {/* Centered Transparent Viewfinder with Animated Corner Brackets & 60 FPS Laser Beam */}
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
               <div
-                className={`relative border-2 border-[#DC2626] rounded-2xl shadow-[0_0_0_9999px_rgba(0,0,0,0.45)] overflow-hidden ${
-                  tab === 'barcode' ? 'w-[82%] h-[36%]' : 'w-[58%] aspect-square'
-                }`}
+                className={`relative rounded-2xl shadow-[0_0_0_9999px_rgba(4,6,10,0.58)] overflow-hidden transition-colors duration-300 ${
+                  tab === 'barcode' ? 'w-[82%] h-[38%]' : 'w-[60%] aspect-square'
+                } ${scanPhase === 'success' ? 'bg-emerald-500/15' : ''}`}
               >
-                {cameraActive && (
-                  <div className="absolute inset-x-0 h-[2px] bg-[#EF4444] shadow-[0_0_12px_#EF4444] animate-[bounce_2s_ease-in-out_infinite]" />
+                {/* Four Animated Glowing Corner Brackets */}
+                {(['tl', 'tr', 'bl', 'br'] as const).map((pos) => {
+                  const isSuccess = scanPhase === 'success';
+                  const baseColor = isSuccess ? 'border-emerald-400' : scanPhase === 'detecting' || scanPhase === 'reading' ? 'border-amber-400' : 'border-[#EF4444]';
+                  const posCls =
+                    pos === 'tl'
+                      ? 'top-0 left-0 border-t-[4px] border-l-[4px] rounded-tl-2xl'
+                      : pos === 'tr'
+                        ? 'top-0 right-0 border-t-[4px] border-r-[4px] rounded-tr-2xl'
+                        : pos === 'bl'
+                          ? 'bottom-0 left-0 border-b-[4px] border-l-[4px] rounded-bl-2xl'
+                          : 'bottom-0 right-0 border-b-[4px] border-r-[4px] rounded-br-2xl';
+                  return (
+                    <span
+                      key={pos}
+                      className={`absolute w-8 h-8 transition-colors duration-300 ${posCls} ${baseColor} ${
+                        cameraActive && !isSuccess && !pageHidden ? 'pdfly-corner-pulse' : ''
+                      }`}
+                    />
+                  );
+                })}
+
+                {/* Smooth Moving Horizontal Laser Beam with Soft Fading Light Trail */}
+                {cameraActive && scanPhase !== 'success' && (
+                  <div className={`pdfly-laser-track ${pageHidden ? 'pdfly-paused' : ''}`}>
+                    <div className="pdfly-laser-trail" />
+                    <div className="pdfly-laser-beam" />
+                  </div>
+                )}
+
+                {/* Green Checkmark Confirmation Overlay on Real Scan */}
+                {scanPhase === 'success' && (
+                  <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-emerald-950/60 backdrop-blur-[2px]">
+                    <div className="w-16 h-16 rounded-full bg-emerald-500 shadow-[0_0_28px_rgba(16,185,129,0.75)] flex items-center justify-center pdfly-success-pop">
+                      <svg viewBox="0 0 28 28" className="w-9 h-9" fill="none">
+                        <path
+                          d="M6.5 14.5L11.8 19.8L22 9"
+                          stroke="#FFFFFF"
+                          strokeWidth="3.2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          className="pdfly-check-path"
+                        />
+                      </svg>
+                    </div>
+                    <span className="text-sm font-semibold text-emerald-100 tracking-tight">
+                      Scan successful
+                    </span>
+                  </div>
                 )}
               </div>
             </div>
 
+            {/* Live Honest Scanning Status Pill */}
+            {cameraActive && (
+              <div className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 px-3.5 py-1.5 rounded-full bg-black/70 backdrop-blur-md border border-white/10 flex items-center gap-2 text-xs font-medium whitespace-nowrap">
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    scanPhase === 'success'
+                      ? 'bg-emerald-400'
+                      : scanPhase === 'detecting' || scanPhase === 'reading'
+                        ? 'bg-amber-400 animate-pulse'
+                        : 'bg-[#EF4444] animate-pulse'
+                  }`}
+                />
+                <span>
+                  {scanPhase === 'success'
+                    ? 'Scan successful'
+                    : scanPhase === 'reading'
+                      ? 'Reading information...'
+                      : scanPhase === 'detecting'
+                        ? 'Detecting code...'
+                        : tab === 'barcode'
+                          ? 'Looking for barcode...'
+                          : 'Looking for QR code...'}
+                </span>
+              </div>
+            )}
+
             {!cameraActive && (
-              <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 text-center bg-black/75">
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 text-center bg-black/78">
                 <ScanLine className="w-10 h-10 text-[#EF4444]" />
                 <p className="text-sm text-gray-200 max-w-xs">
                   {cameraError ||
@@ -857,7 +977,7 @@ export function QrScannerView({
                 </p>
                 <button
                   onClick={() => startCamera()}
-                  className="inline-flex items-center gap-2 px-5 h-11 rounded-full bg-[#DC2626] hover:bg-[#B91C1C] text-white text-sm font-semibold"
+                  className="inline-flex items-center gap-2 px-5 h-11 rounded-full bg-[#DC2626] hover:bg-[#B91C1C] text-white text-sm font-semibold shadow-lg shadow-red-600/25"
                 >
                   <Camera className="w-4 h-4" />
                   {t.qrStartCamera}

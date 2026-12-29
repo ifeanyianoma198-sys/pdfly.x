@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Download, ImagePlus, Loader2, Save, Share2, X } from 'lucide-react';
 import { imageDataUrlsToSearchablePdf } from '../lib/pdfTools';
 import { downloadBytes, shareOrDownloadFile } from '../lib/pdfEngine';
@@ -45,8 +46,18 @@ function drawRoundedRect(
   h: number,
   r: number
 ) {
+  const radius = Math.min(r, w / 2, h / 2);
   ctx.beginPath();
-  ctx.roundRect(x, y, w, h, r);
+  if (typeof ctx.roundRect === 'function') {
+    ctx.roundRect(x, y, w, h, radius);
+    return;
+  }
+  ctx.moveTo(x + radius, y);
+  ctx.arcTo(x + w, y, x + w, y + h, radius);
+  ctx.arcTo(x + w, y + h, x, y + h, radius);
+  ctx.arcTo(x, y + h, x, y, radius);
+  ctx.arcTo(x, y, x + w, y, radius);
+  ctx.closePath();
 }
 
 function drawPattern(
@@ -457,6 +468,23 @@ function drawTemplateToCanvas(
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, W, H);
 
+  // Soft editorial ambient radial lighting orbs for depth & polish
+  ctx.save();
+  const glow1 = ctx.createRadialGradient(W * 0.85, H * 0.14, 10, W * 0.85, H * 0.14, W * 0.65);
+  glow1.addColorStop(0, accent);
+  glow1.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.globalAlpha = st.isDark ? 0.32 : 0.14;
+  ctx.fillStyle = glow1;
+  ctx.fillRect(0, 0, W, H);
+
+  const glow2 = ctx.createRadialGradient(W * 0.12, H * 0.88, 10, W * 0.12, H * 0.88, W * 0.55);
+  glow2.addColorStop(0, accent);
+  glow2.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.globalAlpha = st.isDark ? 0.2 : 0.09;
+  ctx.fillStyle = glow2;
+  ctx.fillRect(0, 0, W, H);
+  ctx.restore();
+
   drawPattern(ctx, W, H, st.pattern, accent, st.isDark);
 
   if (photo) {
@@ -678,7 +706,17 @@ export function TemplateStudioModal({
 
   useEffect(() => {
     if (!template || !canvasRef.current) return;
-    drawTemplateToCanvas(canvasRef.current, template, values, accent, photo);
+    const merged: Record<string, string> = {};
+    template.fields.forEach((f) => {
+      merged[f.key] = values[f.key] !== undefined ? values[f.key] : f.defaultValue;
+    });
+    drawTemplateToCanvas(
+      canvasRef.current,
+      template,
+      merged,
+      accent || template.defaultAccent,
+      photo
+    );
   }, [template, values, accent, photo]);
 
   if (!template) return null;
@@ -736,9 +774,15 @@ export function TemplateStudioModal({
     }
   };
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/65 backdrop-blur-sm">
-      <div className="w-full max-w-5xl max-h-[92dvh] flex flex-col rounded-2xl bg-white dark:bg-[#141821] border border-[#E5E7EB] dark:border-[#262B36] shadow-2xl overflow-hidden">
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[80] flex items-center justify-center p-3 sm:p-6 bg-black/70 backdrop-blur-sm"
+      onClick={onClose}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-5xl max-h-[92dvh] flex flex-col rounded-2xl bg-white dark:bg-[#141821] border border-[#E5E7EB] dark:border-[#262B36] shadow-2xl overflow-hidden animate-pdfly-modal"
+      >
         <header className="flex items-center justify-between px-5 h-14 border-b border-[#E5E7EB] dark:border-[#262B36] shrink-0">
           <h2 className="text-base font-semibold text-[#111827] dark:text-[#F9FAFB] truncate">
             {template.name}
@@ -753,10 +797,10 @@ export function TemplateStudioModal({
         </header>
 
         <div className="flex-1 overflow-y-auto grid grid-cols-1 lg:grid-cols-12">
-          <div className="lg:col-span-7 bg-[#F3F4F6] dark:bg-[#0D1017] p-4 sm:p-6 flex items-center justify-center">
+          <div className="lg:col-span-7 bg-[#E9ECF1] dark:bg-[#0B0E14] p-4 sm:p-6 flex items-center justify-center min-h-[300px]">
             <canvas
               ref={canvasRef}
-              className="max-w-full max-h-[66vh] rounded-xl shadow-xl bg-white"
+              className="max-w-full max-h-[62vh] w-auto h-auto rounded-xl shadow-2xl bg-white"
             />
           </div>
 
@@ -842,6 +886,7 @@ export function TemplateStudioModal({
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

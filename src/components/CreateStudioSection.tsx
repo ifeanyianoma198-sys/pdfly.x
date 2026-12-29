@@ -217,32 +217,38 @@ function TemplateMiniPreview({ tpl }: { tpl: StudioTemplateDef }) {
     return (
       <div
         className="w-full h-full relative overflow-hidden p-2.5 flex flex-col justify-between"
-        style={{ background: `linear-gradient(155deg, ${st.bgStart}, ${st.bgEnd})` }}
+        style={{
+          background: `radial-gradient(circle at 88% 12%, ${st.accent}55 0%, transparent 55%), radial-gradient(circle at 10% 90%, ${st.accent}33 0%, transparent 48%), linear-gradient(155deg, ${st.bgStart}, ${st.bgEnd})`,
+        }}
       >
         <div
-          className="absolute -right-6 -top-6 w-20 h-20 rounded-full opacity-20"
+          className="absolute -right-5 -top-5 w-20 h-20 rounded-full border-2 opacity-25"
+          style={{ borderColor: st.accent }}
+        />
+        <div
+          className="absolute -left-8 -bottom-8 w-24 h-24 rounded-full opacity-15"
           style={{ backgroundColor: st.accent }}
         />
         <div className="relative z-10 space-y-1.5">
           <span
-            className="inline-block px-1.5 py-0.5 rounded-full text-[5px] font-extrabold text-white uppercase tracking-wide truncate max-w-full"
+            className="inline-block px-2 py-0.5 rounded-full text-[5px] font-extrabold text-white uppercase tracking-wider truncate max-w-full shadow-sm"
             style={{ backgroundColor: st.accent }}
           >
             {kicker}
           </span>
           <div
-            className={`text-[11px] leading-[1.08] line-clamp-3 ${
+            className={`text-[12px] leading-[1.05] line-clamp-3 drop-shadow-sm ${
               tpl.layout === 'editorial-poster' ? 'font-serif font-bold' : 'font-black tracking-tight'
             }`}
             style={{ color: st.text }}
           >
             {headline}
           </div>
-          <div className="w-6 h-1 rounded-full" style={{ backgroundColor: st.accent }} />
+          <div className="w-7 h-1 rounded-full" style={{ backgroundColor: st.accent }} />
         </div>
         <div className="relative z-10 flex items-center justify-between gap-1">
           <span
-            className="px-2 py-0.5 rounded text-[5px] font-bold text-white truncate max-w-full"
+            className="px-2 py-0.5 rounded-md text-[5px] font-bold text-white truncate max-w-full shadow-sm"
             style={{ backgroundColor: st.accent }}
           >
             {footer || 'EXPLORE'}
@@ -256,18 +262,24 @@ function TemplateMiniPreview({ tpl }: { tpl: StudioTemplateDef }) {
     return (
       <div
         className="w-full h-full p-2.5 flex flex-col items-center justify-center text-center gap-1 relative overflow-hidden"
-        style={{ background: `linear-gradient(155deg, ${st.bgStart}, ${st.bgEnd})` }}
+        style={{
+          background: `radial-gradient(circle at 50% 0%, ${st.accent}38 0%, transparent 58%), linear-gradient(155deg, ${st.bgStart}, ${st.bgEnd})`,
+        }}
       >
-        <div className="text-[22px] font-serif leading-none -mb-2" style={{ color: st.accent }}>
+        <div
+          className="absolute inset-2 rounded-lg border opacity-25 pointer-events-none"
+          style={{ borderColor: st.accent }}
+        />
+        <div className="text-[24px] font-serif leading-none -mb-2.5" style={{ color: st.accent }}>
           “
         </div>
         <div className="text-[5px] font-extrabold tracking-widest uppercase truncate max-w-full" style={{ color: st.accent }}>
           {kicker}
         </div>
-        <div className="text-[9px] font-serif font-bold leading-snug line-clamp-3" style={{ color: st.text }}>
+        <div className="text-[9.5px] font-serif font-bold leading-snug line-clamp-3" style={{ color: st.text }}>
           {headline}
         </div>
-        <div className="w-5 h-0.5 rounded-full mt-1" style={{ backgroundColor: st.accent }} />
+        <div className="w-6 h-0.5 rounded-full mt-1" style={{ backgroundColor: st.accent }} />
       </div>
     );
   }
@@ -275,22 +287,24 @@ function TemplateMiniPreview({ tpl }: { tpl: StudioTemplateDef }) {
   if (tpl.layout === 'split-poster') {
     return (
       <div
-        className="w-full h-full flex flex-col overflow-hidden"
-        style={{ background: `linear-gradient(160deg, ${st.bgStart}, ${st.bgEnd})` }}
+        className="w-full h-full flex flex-col overflow-hidden relative"
+        style={{
+          background: `radial-gradient(circle at 80% 80%, ${st.accent}28 0%, transparent 55%), linear-gradient(160deg, ${st.bgStart}, ${st.bgEnd})`,
+        }}
       >
         <div
-          className="px-2 py-1.5 text-[5.5px] font-extrabold text-white text-center uppercase tracking-wider truncate"
+          className="px-2 py-1.5 text-[5.5px] font-extrabold text-white text-center uppercase tracking-wider truncate shadow-sm"
           style={{ backgroundColor: st.accent }}
         >
           {kicker}
         </div>
         <div className="flex-1 p-2.5 flex flex-col items-center justify-center text-center gap-1.5">
-          <div className="text-[10.5px] font-extrabold leading-tight line-clamp-3" style={{ color: st.text }}>
+          <div className="text-[11px] font-extrabold leading-tight line-clamp-3" style={{ color: st.text }}>
             {headline}
           </div>
           {footer && (
             <div
-              className="px-2 py-0.5 rounded-full text-[5px] font-bold text-white truncate max-w-full"
+              className="px-2.5 py-0.5 rounded-full text-[5px] font-bold text-white truncate max-w-full shadow-sm"
               style={{ backgroundColor: st.accent }}
             >
               {footer}
@@ -306,13 +320,19 @@ function TemplateMiniPreview({ tpl }: { tpl: StudioTemplateDef }) {
   return (
     <div
       className="w-full h-full p-2.5 flex flex-col items-center justify-center text-center gap-1.5 relative overflow-hidden"
-      style={{ background: `linear-gradient(155deg, ${st.bgStart}, ${st.bgEnd})` }}
+      style={{
+        background: `radial-gradient(circle at 85% 15%, ${st.accent}42 0%, transparent 55%), radial-gradient(circle at 12% 88%, ${st.accent}26 0%, transparent 50%), linear-gradient(155deg, ${st.bgStart}, ${st.bgEnd})`,
+      }}
     >
       <div className="absolute top-0 inset-x-0 h-1" style={{ backgroundColor: st.accent }} />
+      <div
+        className="w-16 h-16 rounded-full border opacity-15 absolute -right-5 -bottom-5 pointer-events-none"
+        style={{ borderColor: st.accent }}
+      />
       <div className="text-[5.5px] font-extrabold tracking-widest uppercase truncate max-w-full" style={{ color: st.accent }}>
         {kicker}
       </div>
-      <div className="text-[10.5px] font-extrabold leading-tight line-clamp-3" style={{ color: st.text }}>
+      <div className="text-[11px] font-extrabold leading-tight line-clamp-3" style={{ color: st.text }}>
         {headline}
       </div>
       {footer && (
