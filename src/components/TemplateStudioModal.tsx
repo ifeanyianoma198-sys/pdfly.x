@@ -823,15 +823,17 @@ export function TemplateStudioModal({
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => photoInputRef.current?.click()}
-              className="w-full h-10 rounded-xl border border-[#E5E7EB] dark:border-[#2E3646] hover:bg-[#F9FAFB] dark:hover:bg-[#1F2533] text-xs font-semibold flex items-center justify-center gap-2"
-            >
+            <label className="relative w-full h-10 rounded-xl border border-[#E5E7EB] dark:border-[#2E3646] hover:bg-[#F9FAFB] dark:hover:bg-[#1F2533] text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer overflow-hidden">
               <ImagePlus className="w-4 h-4 text-[#DC2626]" />
               {photo ? 'Replace photo / logo' : 'Add photo or logo'}
-            </button>
-            <input ref={photoInputRef} type="file" accept="image/*" onChange={handlePhotoUpload} className="sr-only" />
+              <input
+                ref={photoInputRef}
+                type="file"
+                accept="image/*"
+                onChange={handlePhotoUpload}
+                className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+              />
+            </label>
 
             <div className="space-y-3">
               {template.fields.map((f) => (

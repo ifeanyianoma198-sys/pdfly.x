@@ -713,42 +713,30 @@ export function ScanOcrView({ onSaveNewPdf, onOpenDocumentInReader, onNotify }: 
               Stop Camera
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => takePhotoInputRef.current?.click()}
-            className="sm:hidden inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-sm font-medium bg-white dark:bg-[#121620] border border-[#E4E7EC] dark:border-[#252C3B] rounded-xl cursor-pointer whitespace-nowrap"
-          >
+          <label className="relative sm:hidden inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-sm font-medium bg-white dark:bg-[#121620] border border-[#E4E7EC] dark:border-[#252C3B] rounded-xl cursor-pointer whitespace-nowrap overflow-hidden">
             <Camera className="w-4 h-4 text-[#DC2626]" />
             Take Photo
-          </button>
-          <input
-            ref={takePhotoInputRef}
-            type="file"
-            accept="image/*"
-            capture="environment"
-            onChange={handleUploadPhotos}
-            className="sr-only"
-            tabIndex={-1}
-            aria-hidden="true"
-          />
-          <button
-            type="button"
-            onClick={() => galleryInputRef.current?.click()}
-            className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-sm font-medium bg-white dark:bg-[#121620] border border-[#E4E7EC] dark:border-[#252C3B] hover:border-[#DC2626]/50 rounded-xl cursor-pointer whitespace-nowrap"
-          >
+            <input
+              ref={takePhotoInputRef}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              onChange={handleUploadPhotos}
+              className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+            />
+          </label>
+          <label className="relative inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-sm font-medium bg-white dark:bg-[#121620] border border-[#E4E7EC] dark:border-[#252C3B] hover:border-[#DC2626]/50 rounded-xl cursor-pointer whitespace-nowrap overflow-hidden">
             <Upload className="w-4 h-4 text-[#DC2626]" />
             Import Gallery
-          </button>
-          <input
-            ref={galleryInputRef}
-            type="file"
-            accept="image/*"
-            multiple
-            onChange={handleUploadPhotos}
-            className="sr-only"
-            tabIndex={-1}
-            aria-hidden="true"
-          />
+            <input
+              ref={galleryInputRef}
+              type="file"
+              accept="image/*"
+              multiple
+              onChange={handleUploadPhotos}
+              className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+            />
+          </label>
         </div>
       </div>
 

@@ -204,11 +204,11 @@ export function QrScannerView({
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
   const [deviceIdx, setDeviceIdx] = useState(0);
   const [torchOn, setTorchOn] = useState(false);
-  const [torchSupported, setTorchSupported] = useState(false);
   const [scanPhase, setScanPhase] = useState<'idle' | 'looking' | 'detecting' | 'reading' | 'success'>('idle');
   const [pageHidden, setPageHidden] = useState(false);
   const scanCommittedRef = useRef(false);
   const detectTimerRef = useRef<number | null>(null);
+  const readingTimerRef = useRef<number | null>(null);
   const successTimerRef = useRef<number | null>(null);
 
   // Gallery / PDF scan state
@@ -256,6 +256,10 @@ export function QrScannerView({
       window.clearTimeout(detectTimerRef.current);
       detectTimerRef.current = null;
     }
+    if (readingTimerRef.current !== null) {
+      window.clearTimeout(readingTimerRef.current);
+      readingTimerRef.current = null;
+    }
     if (successTimerRef.current !== null) {
       window.clearTimeout(successTimerRef.current);
       successTimerRef.current = null;
@@ -281,7 +285,6 @@ export function QrScannerView({
     setCameraActive(false);
     setScanPhase('idle');
     setTorchOn(false);
-    setTorchSupported(false);
   }, [clearTimers]);
 
   useEffect(() => {
@@ -326,26 +329,44 @@ export function QrScannerView({
         );
         hints.set(DecodeHintType.TRY_HARDER, true);
 
-        const list = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput');
-        setDevices(list);
-
-        const idxToUse = explicitDeviceIdx ?? deviceIdx;
-        const chosenId = list[idxToUse]?.deviceId;
-        const constraints: MediaStreamConstraints = {
-          audio: false,
-          video: chosenId
-            ? { deviceId: { exact: chosenId }, width: { ideal: 1280 }, height: { ideal: 720 } }
-            : { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
-        };
-
-        const stream = await navigator.mediaDevices.getUserMedia(constraints);
-        streamRef.current = stream;
-
-        const videoTrack = stream.getVideoTracks()[0];
-        if (videoTrack) {
-          const caps = (videoTrack.getCapabilities?.() || {}) as { torch?: boolean };
-          setTorchSupported(Boolean(caps.torch));
+        let stream: MediaStream;
+        if (explicitDeviceIdx !== undefined && devices[explicitDeviceIdx]?.deviceId) {
+          stream = await navigator.mediaDevices.getUserMedia({
+            audio: false,
+            video: {
+              deviceId: { exact: devices[explicitDeviceIdx].deviceId },
+              width: { ideal: 1280 },
+              height: { ideal: 720 },
+            },
+          });
+        } else {
+          // Always prefer the back (environment) camera by default rather than enumerateDevices()[0]
+          try {
+            stream = await navigator.mediaDevices.getUserMedia({
+              audio: false,
+              video: {
+                facingMode: { exact: 'environment' },
+                width: { ideal: 1280 },
+                height: { ideal: 720 },
+              },
+            });
+          } catch (envErr) {
+            const errName = (envErr as { name?: string })?.name || '';
+            if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError') {
+              throw envErr;
+            }
+            stream = await navigator.mediaDevices.getUserMedia({
+              audio: false,
+              video: {
+                facingMode: { ideal: 'environment' },
+                width: { ideal: 1280 },
+                height: { ideal: 720 },
+              },
+            });
+          }
         }
+
+        streamRef.current = stream;
 
         const videoEl = videoRef.current;
         if (!videoEl) {
@@ -354,6 +375,29 @@ export function QrScannerView({
         }
         videoEl.srcObject = stream;
         await videoEl.play();
+
+        // Re-enumerate after permission/play so labels & deviceIds are populated, sorting rear cameras first
+        try {
+          const rawList = (await navigator.mediaDevices.enumerateDevices()).filter(
+            (d) => d.kind === 'videoinput'
+          );
+          const rearRe = /back|rear|environment/i;
+          const sortedList = [...rawList].sort((a, b) => {
+            const aRear = rearRe.test(a.label) ? 0 : 1;
+            const bRear = rearRe.test(b.label) ? 0 : 1;
+            return aRear - bRear;
+          });
+          setDevices(sortedList);
+          const activeTrack = stream.getVideoTracks()[0];
+          const activeId = activeTrack?.getSettings?.().deviceId;
+          if (activeId) {
+            const matchedIdx = sortedList.findIndex((d) => d.deviceId === activeId);
+            if (matchedIdx >= 0) setDeviceIdx(matchedIdx);
+          }
+        } catch {
+          // ignore enumerate failures
+        }
+
         scanCommittedRef.current = false;
         setCameraActive(true);
         setScanPhase('looking');
@@ -367,6 +411,7 @@ export function QrScannerView({
           if (result) {
             scanCommittedRef.current = true;
             clearTimers();
+            // Trigger downward sweep ("Reading information...") before green confirmation
             setScanPhase('reading');
             const rec: ScanRecord = {
               id: `scan_${Date.now()}`,
@@ -378,15 +423,14 @@ export function QrScannerView({
             pushHistoryRecord(rec);
             if (navigator.vibrate) navigator.vibrate(60);
 
-            // Brief real confirmation phase: Reading -> Scan successful -> Results screen
-            window.setTimeout(() => {
+            readingTimerRef.current = window.setTimeout(() => {
               setScanPhase('success');
               successTimerRef.current = window.setTimeout(() => {
                 setActiveResult(rec);
                 stopCamera();
                 onNotify('success', `Scanned ${rec.format}.`);
-              }, 760);
-            }, 180);
+              }, 850);
+            }, 920);
             return;
           }
 
@@ -412,12 +456,15 @@ export function QrScannerView({
         }
       }
     },
-    [deviceIdx, onNotify, pushHistoryRecord, stopCamera, tab]
+    [clearTimers, devices, onNotify, pushHistoryRecord, stopCamera, tab]
   );
 
   const toggleTorch = async () => {
     const track = streamRef.current?.getVideoTracks()[0];
-    if (!track || !torchSupported) return;
+    if (!track) {
+      onNotify('info', 'Start the camera first to turn on the torch.');
+      return;
+    }
     try {
       const next = !torchOn;
       await track.applyConstraints({
@@ -425,7 +472,7 @@ export function QrScannerView({
       });
       setTorchOn(next);
     } catch {
-      onNotify('info', 'Flashlight is not available on this camera.');
+      onNotify('info', "Flashlight isn't supported by this camera or browser.");
     }
   };
 
@@ -880,6 +927,36 @@ export function QrScannerView({
           <div className="relative mx-auto max-w-lg aspect-[4/3] rounded-2xl overflow-hidden bg-black flex items-center justify-center">
             <video ref={videoRef} playsInline muted className="w-full h-full object-cover" />
 
+            {/* Top-right Quick Camera Controls (Torch Light & Camera Switch) */}
+            {cameraActive && (
+              <div className="absolute top-3 right-3 z-20 flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={toggleTorch}
+                  aria-label={torchOn ? 'Turn off torch light' : 'Turn on torch light'}
+                  title={torchOn ? 'Turn off torch light' : 'Turn on torch light'}
+                  className={`w-10 h-10 rounded-full flex items-center justify-center backdrop-blur-md border transition-colors ${
+                    torchOn
+                      ? 'bg-amber-400 text-black border-amber-300 shadow-[0_0_16px_rgba(251,191,36,0.65)]'
+                      : 'bg-black/55 hover:bg-black/75 text-white border-white/15'
+                  }`}
+                >
+                  {torchOn ? <FlashlightOff className="w-4 h-4" /> : <Flashlight className="w-4 h-4" />}
+                </button>
+                {devices.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={switchCamera}
+                    aria-label={t.qrSwitchCamera}
+                    title={t.qrSwitchCamera}
+                    className="w-10 h-10 rounded-full flex items-center justify-center bg-black/55 hover:bg-black/75 text-white backdrop-blur-md border border-white/15 transition-colors"
+                  >
+                    <RefreshCw className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+            )}
+
             {/* Centered Transparent Viewfinder with Animated Corner Brackets & 60 FPS Laser Beam */}
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
               <div
@@ -911,9 +988,21 @@ export function QrScannerView({
 
                 {/* Smooth Moving Horizontal Laser Beam with Soft Fading Light Trail */}
                 {cameraActive && scanPhase !== 'success' && (
-                  <div className={`pdfly-laser-track ${pageHidden ? 'pdfly-paused' : ''}`}>
-                    <div className="pdfly-laser-trail" />
-                    <div className="pdfly-laser-beam" />
+                  <div
+                    className={`${
+                      scanPhase === 'reading' ? 'pdfly-laser-confirm-down' : 'pdfly-laser-track'
+                    } ${pageHidden ? 'pdfly-paused' : ''}`}
+                  >
+                    <div
+                      className={`pdfly-laser-trail ${
+                        scanPhase === 'reading' ? 'pdfly-laser-trail-reading' : ''
+                      }`}
+                    />
+                    <div
+                      className={`pdfly-laser-beam ${
+                        scanPhase === 'reading' ? 'pdfly-laser-beam-reading' : ''
+                      }`}
+                    />
                   </div>
                 )}
 
@@ -998,13 +1087,14 @@ export function QrScannerView({
                 </button>
                 <button
                   onClick={toggleTorch}
-                  disabled={!torchSupported}
-                  className={`inline-flex items-center gap-2 px-4 h-10 rounded-full text-sm font-medium disabled:opacity-40 ${
-                    torchOn ? 'bg-amber-500 text-black' : 'bg-white/10 hover:bg-white/20'
+                  className={`inline-flex items-center gap-2 px-4 h-10 rounded-full text-sm font-medium transition-colors ${
+                    torchOn
+                      ? 'bg-amber-400 text-black shadow-[0_0_16px_rgba(251,191,36,0.5)]'
+                      : 'bg-white/10 hover:bg-white/20 text-white'
                   }`}
                 >
                   {torchOn ? <FlashlightOff className="w-4 h-4" /> : <Flashlight className="w-4 h-4" />}
-                  {t.qrFlashlight}
+                  {t.qrFlashlight} {torchOn ? 'On' : 'Off'}
                 </button>
                 {devices.length > 1 && (
                   <button
@@ -1029,15 +1119,22 @@ export function QrScannerView({
             <p className="text-xs text-[#6B7280] dark:text-[#9CA3AF]">
               Upload any photo containing a QR code or barcode (works even if slightly rotated or sideways).
             </p>
-            <button
-              disabled={galleryBusy}
-              onClick={() => galleryInputRef.current?.click()}
-              className="w-full h-11 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-50"
+            <label
+              className={`relative w-full h-11 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer overflow-hidden ${
+                galleryBusy ? 'opacity-50 pointer-events-none' : ''
+              }`}
             >
               {galleryBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <ImagePlus className="w-4 h-4" />}
               {t.qrUploadImageOrPdf}
-            </button>
-            <input ref={galleryInputRef} type="file" accept="image/*" onChange={handleGalleryImage} className="sr-only" />
+              <input
+                ref={galleryInputRef}
+                type="file"
+                accept="image/*"
+                onChange={handleGalleryImage}
+                disabled={galleryBusy}
+                className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+              />
+            </label>
           </div>
 
           <div className="rounded-2xl bg-white dark:bg-[#141821] border border-[#E5E7EB] dark:border-[#262B36] p-6 space-y-4">
@@ -1064,15 +1161,22 @@ export function QrScannerView({
                 </button>
               </div>
             )}
-            <button
-              disabled={galleryBusy}
-              onClick={() => pdfScanInputRef.current?.click()}
-              className="w-full h-10 rounded-xl border border-[#E5E7EB] dark:border-[#2C3446] text-xs font-semibold inline-flex items-center justify-center gap-2 hover:bg-[#F9FAFB] dark:hover:bg-[#1E2432] disabled:opacity-50"
+            <label
+              className={`relative w-full h-10 rounded-xl border border-[#E5E7EB] dark:border-[#2C3446] text-xs font-semibold inline-flex items-center justify-center gap-2 hover:bg-[#F9FAFB] dark:hover:bg-[#1E2432] cursor-pointer overflow-hidden ${
+                galleryBusy ? 'opacity-50 pointer-events-none' : ''
+              }`}
             >
               <Upload className="w-4 h-4 text-[#DC2626]" />
               Upload PDF to scan pages
-            </button>
-            <input ref={pdfScanInputRef} type="file" accept="application/pdf,.pdf" onChange={handleUploadPdfToScan} className="sr-only" />
+              <input
+                ref={pdfScanInputRef}
+                type="file"
+                accept=".pdf,application/pdf"
+                onChange={handleUploadPdfToScan}
+                disabled={galleryBusy}
+                className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+              />
+            </label>
           </div>
 
           {galleryResults.length > 1 && (
@@ -1221,35 +1325,34 @@ export function QrScannerView({
                 Background
                 <input type="color" value={qrBg} onChange={(e) => setQrBg(e.target.value)} className="w-8 h-8 rounded border-0 cursor-pointer" />
               </label>
-              <button
-                type="button"
-                onClick={() => logoInputRef.current?.click()}
-                className="inline-flex items-center gap-1.5 px-3 h-8 rounded-lg border border-[#E5E7EB] dark:border-[#2C3446] text-xs font-medium"
-              >
+              <label className="relative inline-flex items-center gap-1.5 px-3 h-8 rounded-lg border border-[#E5E7EB] dark:border-[#2C3446] text-xs font-medium cursor-pointer overflow-hidden">
                 <ImagePlus className="w-3.5 h-3.5 text-[#DC2626]" />
                 {qrLogoUrl ? 'Replace logo' : 'Add logo'}
-              </button>
+                <input
+                  ref={logoInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) => {
+                    const input = e.currentTarget;
+                    const f = input.files?.[0];
+                    window.setTimeout(() => {
+                      input.value = '';
+                    }, 0);
+                    if (!f) return;
+                    const r = new FileReader();
+                    r.onload = () => {
+                      if (typeof r.result === 'string') setQrLogoUrl(r.result);
+                    };
+                    r.readAsDataURL(f);
+                  }}
+                  className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                />
+              </label>
               {qrLogoUrl && (
                 <button onClick={() => setQrLogoUrl('')} className="text-xs text-red-600 hover:underline">
                   Remove logo
                 </button>
               )}
-              <input
-                ref={logoInputRef}
-                type="file"
-                accept="image/*"
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  e.target.value = '';
-                  if (!f) return;
-                  const r = new FileReader();
-                  r.onload = () => {
-                    if (typeof r.result === 'string') setQrLogoUrl(r.result);
-                  };
-                  r.readAsDataURL(f);
-                }}
-                className="sr-only"
-              />
             </div>
 
             {/* Insert into PDF */}

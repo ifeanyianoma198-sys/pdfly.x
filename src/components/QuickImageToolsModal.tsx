@@ -293,11 +293,7 @@ export function QuickImageToolsModal({
                 className="max-w-full max-h-[50vh] rounded-lg shadow-md object-contain"
               />
             ) : (
-              <button
-                type="button"
-                onClick={() => inputRef.current?.click()}
-                className="flex flex-col items-center gap-3 p-6 text-center text-sm text-[#4B5563] dark:text-[#9CA3AF] hover:text-[#DC2626] transition-colors"
-              >
+              <label className="relative flex flex-col items-center gap-3 p-6 text-center text-sm text-[#4B5563] dark:text-[#9CA3AF] hover:text-[#DC2626] transition-colors cursor-pointer">
                 <div className="w-14 h-14 rounded-2xl bg-red-50 dark:bg-red-950/40 text-[#DC2626] flex items-center justify-center">
                   <ImagePlus className="w-7 h-7" />
                 </div>
@@ -305,21 +301,29 @@ export function QuickImageToolsModal({
                   <div className="font-semibold text-[#111827] dark:text-white">Upload a photo or graphic</div>
                   <div className="text-xs mt-0.5">PNG, JPG, or WebP · processed privately on your device</div>
                 </div>
-              </button>
+                <input
+                  ref={inputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handleFilePick}
+                  className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                />
+              </label>
             )}
-            <input ref={inputRef} type="file" accept="image/*" onChange={handleFilePick} className="sr-only" />
           </div>
 
           {/* Controls */}
           <div className="lg:col-span-2 space-y-4">
-            <button
-              type="button"
-              onClick={() => inputRef.current?.click()}
-              className="w-full h-10 rounded-xl border border-[#E5E7EB] dark:border-[#2E3646] hover:bg-[#F9FAFB] dark:hover:bg-[#1E2432] text-sm font-medium flex items-center justify-center gap-2"
-            >
+            <label className="relative w-full h-10 rounded-xl border border-[#E5E7EB] dark:border-[#2E3646] hover:bg-[#F9FAFB] dark:hover:bg-[#1E2432] text-sm font-medium flex items-center justify-center gap-2 cursor-pointer overflow-hidden">
               <ImagePlus className="w-4 h-4 text-[#DC2626]" />
               {sourceUrl ? 'Choose different image' : 'Choose image'}
-            </button>
+              <input
+                type="file"
+                accept="image/*"
+                onChange={handleFilePick}
+                className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+              />
+            </label>
 
             {mode === 'remove-bg' ? (
               <div className="space-y-2 p-4 rounded-xl bg-[#F9FAFB] dark:bg-[#191E29] border border-[#E5E7EB] dark:border-[#262B36]">

@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Cloud,
   Copy,
+  FileText,
   FolderOpen,
   Globe,
   HardDrive,
@@ -21,6 +22,7 @@ import {
   User as UserIcon,
   X,
 } from 'lucide-react';
+import { TermsModal } from './TermsModal';
 import {
   formatBytes,
   isStoragePersisted,
@@ -96,6 +98,7 @@ export function ProfileModal({
   const [requestingPersist, setRequestingPersist] = useState(false);
   const [copiedUid, setCopiedUid] = useState(false);
   const [sendingVerify, setSendingVerify] = useState(false);
+  const [termsOpen, setTermsOpen] = useState(false);
 
   const supportsDirectoryPicker =
     typeof window !== 'undefined' && 'showDirectoryPicker' in window;
@@ -372,29 +375,40 @@ export function ProfileModal({
                 </button>
               )}
               <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
+                {supportsDirectoryPicker ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onConnectDirectory();
+                      onClose();
+                    }}
+                    className="h-10 rounded-xl border border-[#E5E7EB] dark:border-[#2B3344] hover:border-[#DC2626] text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <FolderOpen className="w-3.5 h-3.5 text-[#DC2626]" />
+                    Access Folder
+                  </button>
+                ) : (
+                  <label
+                    htmlFor="pdfly-global-folder-input"
+                    onClick={() => {
+                      window.setTimeout(onClose, 120);
+                    }}
+                    className="h-10 rounded-xl border border-[#E5E7EB] dark:border-[#2B3344] hover:border-[#DC2626] text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <FolderOpen className="w-3.5 h-3.5 text-[#DC2626]" />
+                    {t.importFolder}
+                  </label>
+                )}
+                <label
+                  htmlFor="pdfly-global-import-input"
                   onClick={() => {
-                    onClose();
-                    if (supportsDirectoryPicker) onConnectDirectory();
-                    else onImportFolder();
+                    window.setTimeout(onClose, 120);
                   }}
-                  className="h-10 rounded-xl border border-[#E5E7EB] dark:border-[#2B3344] hover:border-[#DC2626] text-xs font-semibold flex items-center justify-center gap-1.5"
-                >
-                  <FolderOpen className="w-3.5 h-3.5 text-[#DC2626]" />
-                  {supportsDirectoryPicker ? 'Access Folder' : t.importFolder}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onClose();
-                    onImportFiles();
-                  }}
-                  className="h-10 rounded-xl border border-[#E5E7EB] dark:border-[#2B3344] hover:border-[#DC2626] text-xs font-semibold flex items-center justify-center gap-1.5"
+                  className="h-10 rounded-xl border border-[#E5E7EB] dark:border-[#2B3344] hover:border-[#DC2626] text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <Upload className="w-3.5 h-3.5 text-[#DC2626]" />
                   {t.importDocument}
-                </button>
+                </label>
               </div>
               <p className="text-[11px] leading-snug text-[#6B7280] dark:text-[#94A3B8]">
                 For security, phones and browsers let you pick which files or folders an app can read. Granting persistent storage protects your saved PDFs from being cleared automatically.
@@ -453,6 +467,19 @@ export function ProfileModal({
             <span className="text-xs text-[#6B7280] dark:text-[#94A3B8]">{t.changeLanguage}</span>
           </button>
 
+          {/* Terms & Privacy shortcut */}
+          <button
+            type="button"
+            onClick={() => setTermsOpen(true)}
+            className="w-full h-11 rounded-2xl border border-[#E5E7EB] dark:border-[#252C3B] px-4 flex items-center justify-between text-sm font-medium hover:border-[#DC2626] transition-colors"
+          >
+            <span className="flex items-center gap-2.5">
+              <FileText className="w-4 h-4 text-[#DC2626]" />
+              Terms &amp; Privacy Policy
+            </span>
+            <span className="text-xs text-[#6B7280] dark:text-[#94A3B8]">View</span>
+          </button>
+
           {user && (
             <div className="flex items-center justify-center gap-1.5 text-[11px] text-[#6B7280] dark:text-[#94A3B8]">
               <Cloud className="w-3.5 h-3.5 text-[#DC2626]" />
@@ -461,6 +488,8 @@ export function ProfileModal({
           )}
         </div>
       </div>
+
+      <TermsModal open={termsOpen} onClose={() => setTermsOpen(false)} />
     </div>
   );
 }

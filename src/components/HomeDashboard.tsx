@@ -142,20 +142,20 @@ export function HomeDashboard({
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
-            <button
-              onClick={onImportClick}
-              className="btn-tactile inline-flex items-center justify-center gap-2 px-5 py-2.5 min-h-[44px] text-sm font-semibold bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-xl shadow-[0_6px_16px_-6px_rgba(220,38,38,0.6)] whitespace-nowrap shrink-0"
+            <label
+              htmlFor="pdfly-global-import-input"
+              className="btn-tactile inline-flex items-center justify-center gap-2 px-5 py-2.5 min-h-[44px] text-sm font-semibold bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-xl shadow-[0_6px_16px_-6px_rgba(220,38,38,0.6)] whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Upload className="w-4 h-4" />
               {t.importDocument}
-            </button>
-            <button
-              onClick={onImportFolderClick}
-              className="btn-tactile inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-sm font-medium bg-[#F9FAFB] dark:bg-[#1E232D] hover:bg-red-50/60 dark:hover:bg-red-950/25 border border-[#E5E7EB] dark:border-[#2F3646] text-[#111827] dark:text-[#F3F4F6] rounded-xl whitespace-nowrap shrink-0"
+            </label>
+            <label
+              htmlFor="pdfly-global-folder-input"
+              className="btn-tactile inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-sm font-medium bg-[#F9FAFB] dark:bg-[#1E232D] hover:bg-red-50/60 dark:hover:bg-red-950/25 border border-[#E5E7EB] dark:border-[#2F3646] text-[#111827] dark:text-[#F3F4F6] rounded-xl whitespace-nowrap shrink-0 cursor-pointer"
             >
               <FolderUp className="w-4 h-4 text-[#DC2626]" />
               {t.importFolder}
-            </button>
+            </label>
             <button
               onClick={onCreateClick}
               className="btn-tactile inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-sm font-medium bg-[#F9FAFB] dark:bg-[#1E232D] hover:bg-gray-100 dark:hover:bg-[#262C38] border border-[#E5E7EB] dark:border-[#2F3646] text-[#111827] dark:text-[#F3F4F6] rounded-xl whitespace-nowrap shrink-0"

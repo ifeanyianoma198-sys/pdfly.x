@@ -74,7 +74,6 @@ import { LanguageSelectScreen } from './components/LanguageSelectScreen';
 import { WelcomeAuthScreen } from './components/WelcomeAuthScreen';
 import { ProfileModal, type ThemeMode } from './components/ProfileModal';
 import {
-  IMPORT_ACCEPT_ATTRIBUTE,
   extractFilesFromDataTransfer,
   getFolderNameFromRelativePath,
   importRealDocumentFile,
@@ -566,8 +565,11 @@ export default function App() {
   );
 
   const handleImportFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files || []);
-    e.target.value = '';
+    const input = e.currentTarget;
+    const files = Array.from(input.files || []);
+    window.setTimeout(() => {
+      input.value = '';
+    }, 0);
     if (!files.length) return;
     await processImportedEntries(
       files.map((file) => ({
@@ -611,7 +613,14 @@ export default function App() {
       }
       await processImportedEntries(entries);
     } catch (err) {
-      if ((err as { name?: string })?.name === 'AbortError') return;
+      const errName = (err as { name?: string })?.name || '';
+      if (errName === 'AbortError') return;
+      // Inside iframes or mobile WebViews, showDirectoryPicker throws SecurityError/NotAllowedError.
+      // Automatically fall back to the standard folder/file picker.
+      if (errName === 'SecurityError' || errName === 'NotAllowedError' || errName === 'TypeError') {
+        importInputRef.current?.click();
+        return;
+      }
       notify('error', err instanceof Error ? err.message : 'Could not access the selected folder.');
     }
   };
@@ -795,25 +804,22 @@ export default function App() {
         onDrop={handleDrop}
         className="min-h-dvh w-full max-w-full overflow-x-hidden flex bg-[#F5F7FA] dark:bg-[#0F1115] text-[#111827] dark:text-[#F1F5F9]"
       >
-        {/* Hidden global document & folder importers */}
+        {/* Global document & folder importers (no accept filter on main picker so Android/iOS never grey out PDFs or photos) */}
         <input
+          id="pdfly-global-import-input"
           ref={importInputRef}
           type="file"
-          accept={IMPORT_ACCEPT_ATTRIBUTE}
           multiple
           onChange={handleImportFiles}
-          className="sr-only"
-          tabIndex={-1}
-          aria-hidden="true"
+          className="fixed -top-[9999px] -left-[9999px] w-px h-px opacity-0 pointer-events-none"
         />
         <input
+          id="pdfly-global-folder-input"
           ref={folderInputRef}
           type="file"
           multiple
           onChange={handleImportFiles}
-          className="sr-only"
-          tabIndex={-1}
-          aria-hidden="true"
+          className="fixed -top-[9999px] -left-[9999px] w-px h-px opacity-0 pointer-events-none"
           {...({ webkitdirectory: '', directory: '' } as React.InputHTMLAttributes<HTMLInputElement>)}
         />
 

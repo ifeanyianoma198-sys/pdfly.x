@@ -30,7 +30,7 @@ import {
 import type { ChatMessage, ChatMessageImage, PdfDocumentRecord } from '../types/pdf';
 import { getChatHistory, getDocumentBlob, saveChatHistory } from '../lib/indexedDb';
 import { extractPdfContextForAI, type PdfAiPageImage } from '../lib/pdfEngine';
-import { IMPORT_ACCEPT_ATTRIBUTE, importRealDocumentFile } from '../lib/documentImport';
+import { importRealDocumentFile } from '../lib/documentImport';
 import { useLanguage } from '../lib/LanguageContext';
 import {
   buildEntriesFromMessages,
@@ -543,35 +543,31 @@ export function AiAssistantView({
         if (docFile) await attachDocumentFile(docFile);
       }}
     >
-      {/* Hidden File Pickers */}
+      {/* Hidden File Pickers (positioned off-screen rather than clipped sr-only for reliable mobile WebView support) */}
       <input
+        id="pdfly-ai-doc-input"
         ref={uploadPdfRef}
         type="file"
-        accept={IMPORT_ACCEPT_ATTRIBUTE}
         onChange={handleDirectPdfUpload}
-        className="sr-only"
-        tabIndex={-1}
-        aria-hidden="true"
+        className="fixed -top-[9999px] -left-[9999px] w-px h-px opacity-0 pointer-events-none"
       />
       <input
+        id="pdfly-ai-img-input"
         ref={uploadImgRef}
         type="file"
         accept="image/*"
         multiple
         onChange={handleImageInput}
-        className="sr-only"
-        tabIndex={-1}
-        aria-hidden="true"
+        className="fixed -top-[9999px] -left-[9999px] w-px h-px opacity-0 pointer-events-none"
       />
       <input
+        id="pdfly-ai-cam-input"
         ref={cameraImgRef}
         type="file"
         accept="image/*"
         capture="environment"
         onChange={handleImageInput}
-        className="sr-only"
-        tabIndex={-1}
-        aria-hidden="true"
+        className="fixed -top-[9999px] -left-[9999px] w-px h-px opacity-0 pointer-events-none"
       />
 
       {/* Top Header matching reference screenshot */}
@@ -1096,33 +1092,30 @@ export function AiAssistantView({
 
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1 min-w-0 flex-1">
-              <button
-                type="button"
-                onClick={() => uploadPdfRef.current?.click()}
+              <label
+                htmlFor="pdfly-ai-doc-input"
                 title="Attach PDF"
                 aria-label="Attach PDF"
-                className="w-8 h-8 rounded-full flex items-center justify-center text-[#6B7280] dark:text-[#9CA3AF] hover:bg-[#F3F4F6] dark:hover:bg-[#2A303B] hover:text-[#DC2626] shrink-0 transition-colors"
+                className="w-8 h-8 rounded-full flex items-center justify-center text-[#6B7280] dark:text-[#9CA3AF] hover:bg-[#F3F4F6] dark:hover:bg-[#2A303B] hover:text-[#DC2626] shrink-0 transition-colors cursor-pointer"
               >
                 <Paperclip className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => uploadImgRef.current?.click()}
+              </label>
+              <label
+                htmlFor="pdfly-ai-img-input"
                 title="Attach photo / handwritten question"
                 aria-label="Attach image"
-                className="w-8 h-8 rounded-full flex items-center justify-center text-[#6B7280] dark:text-[#9CA3AF] hover:bg-[#F3F4F6] dark:hover:bg-[#2A303B] hover:text-[#DC2626] shrink-0 transition-colors"
+                className="w-8 h-8 rounded-full flex items-center justify-center text-[#6B7280] dark:text-[#9CA3AF] hover:bg-[#F3F4F6] dark:hover:bg-[#2A303B] hover:text-[#DC2626] shrink-0 transition-colors cursor-pointer"
               >
                 <ImagePlus className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => cameraImgRef.current?.click()}
+              </label>
+              <label
+                htmlFor="pdfly-ai-cam-input"
                 title="Take photo of question"
                 aria-label="Camera photo"
-                className="sm:hidden w-8 h-8 rounded-full flex items-center justify-center text-[#6B7280] dark:text-[#9CA3AF] hover:bg-[#F3F4F6] dark:hover:bg-[#2A303B] hover:text-[#DC2626] shrink-0 transition-colors"
+                className="sm:hidden w-8 h-8 rounded-full flex items-center justify-center text-[#6B7280] dark:text-[#9CA3AF] hover:bg-[#F3F4F6] dark:hover:bg-[#2A303B] hover:text-[#DC2626] shrink-0 transition-colors cursor-pointer"
               >
                 <Camera className="w-4 h-4" />
-              </button>
+              </label>
 
               {docTitle && !selectedDocId ? (
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-1 ml-1 rounded-full bg-[#F3F4F6] dark:bg-[#14171D] border border-[#E5E7EB] dark:border-[#2B313D] text-[11px] font-medium truncate max-w-[200px] sm:max-w-[260px]">

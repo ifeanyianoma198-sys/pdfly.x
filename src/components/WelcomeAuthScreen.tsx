@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowLeft, Globe, Loader2, Mail, X } from 'lucide-react';
+import { ArrowLeft, Check, Globe, Loader2, Mail, X } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import welcomeCollageImg from '../assets/images/pdfly_welcome_collage_1798545050573.jpg';
 import {
@@ -9,6 +9,12 @@ import {
   signInWithGoogleAccount,
 } from '../lib/firebase';
 import { getTranslations, type AppLanguageCode } from '../lib/i18n';
+import {
+  TermsModal,
+  hasAcceptedTerms,
+  saveTermsAcceptance,
+  type LegalDocTab,
+} from './TermsModal';
 
 interface WelcomeAuthScreenProps {
   language: AppLanguageCode;
@@ -125,9 +131,36 @@ export function WelcomeAuthScreen({
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [formError, setFormError] = useState('');
+  const [acceptedTerms, setAcceptedTerms] = useState<boolean>(() => hasAcceptedTerms());
+  const [termsError, setTermsError] = useState(false);
+  const [termsOpen, setTermsOpen] = useState(false);
+  const [termsTab, setTermsTab] = useState<LegalDocTab>('terms');
+
+  const openLegalDoc = (targetTab: LegalDocTab) => {
+    setTermsTab(targetTab);
+    setTermsOpen(true);
+  };
+
+  const handleAcceptTerms = () => {
+    setAcceptedTerms(true);
+    setTermsError(false);
+    setFormError('');
+    saveTermsAcceptance();
+  };
+
+  const ensureTermsAccepted = (): boolean => {
+    if (acceptedTerms) {
+      saveTermsAcceptance();
+      return true;
+    }
+    setTermsError(true);
+    setFormError('Please read and agree to the Terms & Conditions and Privacy Policy to continue.');
+    return false;
+  };
 
   const handleGoogleSignIn = async () => {
     setFormError('');
+    if (!ensureTermsAccepted()) return;
     setBusy('google');
     try {
       const user = await signInWithGoogleAccount();
@@ -149,6 +182,7 @@ export function WelcomeAuthScreen({
       setFormError('Please enter your email and password.');
       return;
     }
+    if (!ensureTermsAccepted()) return;
     setBusy('email');
     try {
       if (mode === 'email-signup') {
@@ -264,6 +298,7 @@ export function WelcomeAuthScreen({
                     disabled={busy !== null}
                     onClick={() => {
                       setFormError('');
+                      setTermsError(false);
                       setMode('email-signin');
                     }}
                     className="w-full h-[54px] px-5 rounded-full bg-[#2A2C30] hover:bg-[#35383E] active:scale-[0.99] border border-white/10 text-white text-[15px] font-semibold flex items-center justify-center gap-3 transition-all disabled:opacity-60"
@@ -271,6 +306,57 @@ export function WelcomeAuthScreen({
                     <Mail className="w-5 h-5 text-white/90 shrink-0" />
                     <span className="whitespace-nowrap">{t.continueWithEmail}</span>
                   </button>
+                </div>
+
+                {/* Terms & Conditions Acceptance */}
+                <div
+                  className={`mt-5 rounded-xl px-3.5 py-2.5 border transition-colors flex items-start gap-2.5 ${
+                    termsError
+                      ? 'bg-red-500/15 border-red-400/60'
+                      : 'bg-white/[0.04] border-white/10'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    role="checkbox"
+                    aria-checked={acceptedTerms}
+                    aria-label="Agree to Terms and Conditions and Privacy Policy"
+                    onClick={() => {
+                      const next = !acceptedTerms;
+                      setAcceptedTerms(next);
+                      setTermsError(false);
+                      if (next) {
+                        setFormError('');
+                        saveTermsAcceptance();
+                      }
+                    }}
+                    className={`mt-0.5 w-5 h-5 rounded-md border shrink-0 flex items-center justify-center transition-colors ${
+                      acceptedTerms
+                        ? 'bg-[#DC2626] border-[#DC2626] text-white'
+                        : 'border-white/35 bg-black/30 hover:border-white/60'
+                    }`}
+                  >
+                    {acceptedTerms && <Check className="w-3.5 h-3.5 stroke-[3]" />}
+                  </button>
+                  <p className="text-[12.5px] leading-snug text-[#D1D5DB]">
+                    I agree to the{' '}
+                    <button
+                      type="button"
+                      onClick={() => openLegalDoc('terms')}
+                      className="text-white underline decoration-white/40 underline-offset-2 hover:text-[#FCA5A5] font-medium transition-colors"
+                    >
+                      Terms &amp; Conditions
+                    </button>{' '}
+                    and{' '}
+                    <button
+                      type="button"
+                      onClick={() => openLegalDoc('privacy')}
+                      className="text-white underline decoration-white/40 underline-offset-2 hover:text-[#FCA5A5] font-medium transition-colors"
+                    >
+                      Privacy Policy
+                    </button>
+                    .
+                  </p>
                 </div>
 
                 <div className="mt-7 flex flex-col items-center gap-3">
@@ -345,6 +431,56 @@ export function WelcomeAuthScreen({
                     className="w-full h-12 px-4 rounded-xl bg-[#1A1D22] border border-white/15 focus:border-[#DC2626] focus:outline-none text-white placeholder:text-[#9CA3AF] text-base"
                   />
 
+                  <div
+                    className={`rounded-xl px-3.5 py-2.5 border transition-colors flex items-start gap-2.5 ${
+                      termsError
+                        ? 'bg-red-500/15 border-red-400/60'
+                        : 'bg-white/[0.04] border-white/10'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      role="checkbox"
+                      aria-checked={acceptedTerms}
+                      aria-label="Agree to Terms and Conditions and Privacy Policy"
+                      onClick={() => {
+                        const next = !acceptedTerms;
+                        setAcceptedTerms(next);
+                        setTermsError(false);
+                        if (next) {
+                          setFormError('');
+                          saveTermsAcceptance();
+                        }
+                      }}
+                      className={`mt-0.5 w-5 h-5 rounded-md border shrink-0 flex items-center justify-center transition-colors ${
+                        acceptedTerms
+                          ? 'bg-[#DC2626] border-[#DC2626] text-white'
+                          : 'border-white/35 bg-black/30 hover:border-white/60'
+                      }`}
+                    >
+                      {acceptedTerms && <Check className="w-3.5 h-3.5 stroke-[3]" />}
+                    </button>
+                    <p className="text-[12.5px] leading-snug text-[#D1D5DB]">
+                      I agree to the{' '}
+                      <button
+                        type="button"
+                        onClick={() => openLegalDoc('terms')}
+                        className="text-white underline decoration-white/40 underline-offset-2 hover:text-[#FCA5A5] font-medium transition-colors"
+                      >
+                        Terms &amp; Conditions
+                      </button>{' '}
+                      and{' '}
+                      <button
+                        type="button"
+                        onClick={() => openLegalDoc('privacy')}
+                        className="text-white underline decoration-white/40 underline-offset-2 hover:text-[#FCA5A5] font-medium transition-colors"
+                      >
+                        Privacy Policy
+                      </button>
+                      .
+                    </p>
+                  </div>
+
                   <button
                     type="submit"
                     disabled={busy !== null}
@@ -382,6 +518,14 @@ export function WelcomeAuthScreen({
           </div>
         </div>
       </div>
+
+      <TermsModal
+        open={termsOpen}
+        initialTab={termsTab}
+        showAcceptAction
+        onClose={() => setTermsOpen(false)}
+        onAccept={handleAcceptTerms}
+      />
     </div>
   );
 }

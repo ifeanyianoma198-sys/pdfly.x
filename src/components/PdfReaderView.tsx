@@ -1137,14 +1137,17 @@ export function PdfReaderView({
             );
           })}
           <div className="w-px h-5 bg-[#E4E7EC] dark:bg-[#252C3B] mx-1 shrink-0" />
-          <button
-            onClick={() => imageInputRef.current?.click()}
-            className="inline-flex items-center gap-1.5 px-2.5 h-8 text-xs font-medium rounded-md text-[#5B6472] dark:text-[#94A3B8] hover:bg-[#F1F3F6] dark:hover:bg-[#191F2C] whitespace-nowrap shrink-0"
-          >
+          <label className="relative inline-flex items-center gap-1.5 px-2.5 h-8 text-xs font-medium rounded-md text-[#5B6472] dark:text-[#94A3B8] hover:bg-[#F1F3F6] dark:hover:bg-[#191F2C] whitespace-nowrap shrink-0 cursor-pointer overflow-hidden">
             <ImagePlus className="w-3.5 h-3.5" />
             Image
-          </button>
-          <input ref={imageInputRef} type="file" accept="image/*" onChange={handleImageInsert} className="sr-only" tabIndex={-1} aria-hidden="true" />
+            <input
+              ref={imageInputRef}
+              type="file"
+              accept="image/*"
+              onChange={handleImageInsert}
+              className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+            />
+          </label>
           <button
             onClick={() => setSigOpen(true)}
             className="inline-flex items-center gap-1.5 px-2.5 h-8 text-xs font-medium rounded-md text-[#5B6472] dark:text-[#94A3B8] hover:bg-[#F1F3F6] dark:hover:bg-[#191F2C] whitespace-nowrap shrink-0"

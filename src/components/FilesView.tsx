@@ -158,20 +158,20 @@ export function FilesView({
             <FolderPlus className="w-4 h-4" />
             {t.newFolder}
           </button>
-          <button
-            onClick={onImportFolderClick}
-            className="inline-flex items-center gap-2 px-3.5 py-2.5 min-h-[44px] text-sm font-medium bg-white dark:bg-[#121620] border border-[#E4E7EC] dark:border-[#252C3B] hover:border-[#DC2626]/50 hover:bg-red-50/40 dark:hover:bg-red-950/20 rounded-lg whitespace-nowrap"
+          <label
+            htmlFor="pdfly-global-folder-input"
+            className="inline-flex items-center gap-2 px-3.5 py-2.5 min-h-[44px] text-sm font-medium bg-white dark:bg-[#121620] border border-[#E4E7EC] dark:border-[#252C3B] hover:border-[#DC2626]/50 hover:bg-red-50/40 dark:hover:bg-red-950/20 rounded-lg whitespace-nowrap cursor-pointer"
           >
             <FolderInput className="w-4 h-4 text-[#DC2626]" />
             {t.importFolder}
-          </button>
-          <button
-            onClick={onImportClick}
-            className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-sm font-medium bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-lg whitespace-nowrap"
+          </label>
+          <label
+            htmlFor="pdfly-global-import-input"
+            className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-sm font-medium bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-lg whitespace-nowrap cursor-pointer"
           >
             <Upload className="w-4 h-4" />
             {t.importDocument}
-          </button>
+          </label>
         </div>
       </div>
 

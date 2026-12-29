@@ -506,14 +506,14 @@ export function ToolsView({
 
     const acceptAttr =
       activeTool === 'images-to-pdf'
-        ? 'image/*,.jpg,.jpeg,.png,.webp'
+        ? 'image/*'
         : activeTool === 'word-to-pdf'
-          ? '.docx,.doc,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/msword'
+          ? '.docx,.doc'
           : activeTool === 'excel-to-pdf'
-            ? '.xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv'
+            ? '.xlsx,.xls,.csv'
             : activeTool === 'ppt-to-pdf'
-              ? '.pptx,.ppt,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.ms-powerpoint'
-              : 'application/pdf,.pdf';
+              ? '.pptx,.ppt'
+              : '.pdf,application/pdf';
 
     const acceptUploadedFiles = (incoming: File[]) => {
       if (!incoming.length) return;
@@ -636,11 +636,7 @@ export function ToolsView({
                       : 'border-[#CBD5E1] dark:border-[#334155] hover:bg-[#F8F9FB] dark:hover:bg-[#191F2C]'
                   }`}
                 >
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    className="w-full flex flex-col items-center justify-center p-6 cursor-pointer text-center"
-                  >
+                  <label className="relative w-full flex flex-col items-center justify-center p-6 cursor-pointer text-center">
                     <Upload className="w-5 h-5 text-[#DC2626] mb-2" />
                     <span className="text-sm font-medium">
                       {uploadedFiles.length > 0
@@ -652,21 +648,22 @@ export function ToolsView({
                     <span className="text-xs text-[#5B6472] dark:text-[#94A3B8] mt-1">
                       Tap to browse or drag & drop · Processed locally in your browser
                     </span>
-                  </button>
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept={acceptAttr}
-                    multiple={isMultiFile}
-                    className="sr-only"
-                    tabIndex={-1}
-                    aria-hidden="true"
-                    onChange={(e) => {
-                      const files = Array.from(e.target.files || []);
-                      e.target.value = '';
-                      acceptUploadedFiles(files);
-                    }}
-                  />
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept={acceptAttr}
+                      multiple={isMultiFile}
+                      className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                      onChange={(e) => {
+                        const input = e.currentTarget;
+                        const files = Array.from(input.files || []);
+                        window.setTimeout(() => {
+                          input.value = '';
+                        }, 0);
+                        acceptUploadedFiles(files);
+                      }}
+                    />
+                  </label>
                 </div>
                 {uploadedFiles.length > 0 && (
                   <ul className="mt-2 divide-y divide-[#F1F3F6] dark:divide-[#191F2C] text-xs">

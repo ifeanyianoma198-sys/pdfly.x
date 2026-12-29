@@ -256,24 +256,18 @@ export function SignatureModal({ open, onClose, onConfirm }: SignatureModalProps
             }}
             className="flex flex-col items-center justify-center h-40 border border-dashed border-[#CBD5E1] dark:border-[#334155] rounded-lg hover:bg-[#F8F9FB] dark:hover:bg-[#191F2C] transition-colors"
           >
-            <button
-              type="button"
-              onClick={() => uploadRef.current?.click()}
-              className="w-full h-full flex flex-col items-center justify-center cursor-pointer"
-            >
+            <label className="relative w-full h-full flex flex-col items-center justify-center cursor-pointer overflow-hidden">
               <Upload className="w-6 h-6 text-[#DC2626] mb-2" />
               <span className="text-sm font-medium">Upload signature image</span>
               <span className="text-xs text-[#5B6472] dark:text-[#94A3B8] mt-1">PNG or JPG recommended</span>
-            </button>
-            <input
-              ref={uploadRef}
-              type="file"
-              accept="image/*"
-              onChange={handleUpload}
-              className="sr-only"
-              tabIndex={-1}
-              aria-hidden="true"
-            />
+              <input
+                ref={uploadRef}
+                type="file"
+                accept="image/*"
+                onChange={handleUpload}
+                className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+              />
+            </label>
           </div>
         )}
       </div>
