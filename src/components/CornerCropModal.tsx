@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Check, Maximize2, RotateCcw, ScanLine, X } from 'lucide-react';
 import {
   detectQuadCorners,
@@ -28,6 +28,51 @@ export function CornerCropModal({
   const [corners, setCorners] = useState<QuadCorners>(initialCorners);
   const [draggingKey, setDraggingKey] = useState<CornerKey | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const imgRef = useRef<HTMLImageElement | null>(null);
+  const loupeCanvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    if (open) {
+      setCorners(initialCorners);
+      setDraggingKey(null);
+    }
+  }, [open, imageUrl, initialCorners]);
+
+  // Draw crisp 2.5x magnifying loupe around the currently dragged corner so fingers never hide the edge
+  useEffect(() => {
+    if (!draggingKey || !imgRef.current || !loupeCanvasRef.current) return;
+    const img = imgRef.current;
+    const canvas = loupeCanvasRef.current;
+    const ctx = canvas.getContext('2d');
+    if (!ctx || !img.naturalWidth || !img.naturalHeight) return;
+
+    const pt = corners[draggingKey];
+    const size = 104;
+    const srcW = Math.max(40, img.naturalWidth * 0.14);
+    const srcH = srcW;
+    const sx = pt.x * img.naturalWidth - srcW / 2;
+    const sy = pt.y * img.naturalHeight - srcH / 2;
+
+    ctx.fillStyle = '#0F1115';
+    ctx.fillRect(0, 0, size, size);
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(img, sx, sy, srcW, srcH, 0, 0, size, size);
+
+    // Crosshair target at exact corner coordinate
+    ctx.strokeStyle = '#DC2626';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(size / 2 - 14, size / 2);
+    ctx.lineTo(size / 2 + 14, size / 2);
+    ctx.moveTo(size / 2, size / 2 - 14);
+    ctx.lineTo(size / 2, size / 2 + 14);
+    ctx.stroke();
+
+    ctx.fillStyle = '#DC2626';
+    ctx.beginPath();
+    ctx.arc(size / 2, size / 2, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+  }, [corners, draggingKey]);
 
   if (!open) return null;
 
@@ -48,6 +93,11 @@ export function CornerCropModal({
     }
   };
 
+  const lerp = (a: QuadPoint, b: QuadPoint, t: number): QuadPoint => ({
+    x: a.x + (b.x - a.x) * t,
+    y: a.y + (b.y - a.y) * t,
+  });
+
   const ordered: Array<{ key: CornerKey; pt: QuadPoint; label: string }> = [
     { key: 'tl', pt: corners.tl, label: 'Top-left corner' },
     { key: 'tr', pt: corners.tr, label: 'Top-right corner' },
@@ -56,6 +106,16 @@ export function CornerCropModal({
   ];
 
   const polygonPoints = `${corners.tl.x * 100},${corners.tl.y * 100} ${corners.tr.x * 100},${corners.tr.y * 100} ${corners.br.x * 100},${corners.br.y * 100} ${corners.bl.x * 100},${corners.bl.y * 100}`;
+
+  // Perspective-aware internal alignment grid lines (1/3 and 2/3)
+  const gridLines: Array<[QuadPoint, QuadPoint]> = [
+    [lerp(corners.tl, corners.tr, 1 / 3), lerp(corners.bl, corners.br, 1 / 3)],
+    [lerp(corners.tl, corners.tr, 2 / 3), lerp(corners.bl, corners.br, 2 / 3)],
+    [lerp(corners.tl, corners.bl, 1 / 3), lerp(corners.tr, corners.br, 1 / 3)],
+    [lerp(corners.tl, corners.bl, 2 / 3), lerp(corners.tr, corners.br, 2 / 3)],
+  ];
+
+  const activePt = draggingKey ? corners[draggingKey] : null;
 
   return (
     <div
@@ -70,7 +130,7 @@ export function CornerCropModal({
           <div>
             <h2 className="text-sm sm:text-base font-semibold">Crop & Perspective Correction</h2>
             <p className="text-xs text-[#6B7280] dark:text-[#9CA3AF]">
-              Drag the 4 red corners to the document edges to straighten automatically.
+              Drag the 4 red corners to the document edges — grid lines help align text rows straight.
             </p>
           </div>
           <button
@@ -82,7 +142,7 @@ export function CornerCropModal({
           </button>
         </div>
 
-        <div className="flex-1 min-h-0 flex items-center justify-center bg-[#0F1115] p-4 sm:p-6 overflow-hidden">
+        <div className="relative flex-1 min-h-0 flex items-center justify-center bg-[#0F1115] p-4 sm:p-6 overflow-hidden">
           <div
             ref={containerRef}
             className="relative inline-block max-w-full max-h-[62vh] select-none touch-none"
@@ -93,23 +153,37 @@ export function CornerCropModal({
             onPointerCancel={() => setDraggingKey(null)}
           >
             <img
+              ref={imgRef}
               src={imageUrl}
               alt="Adjust document corners"
               draggable={false}
               className="block max-w-full max-h-[62vh] w-auto h-auto pointer-events-none rounded"
             />
 
-            {/* Quad Overlay */}
+            {/* Quad Overlay + Perspective Grid */}
             <svg
               viewBox="0 0 100 100"
               preserveAspectRatio="none"
               className="absolute inset-0 w-full h-full pointer-events-none"
             >
+              {gridLines.map(([a, b], idx) => (
+                <line
+                  key={idx}
+                  x1={a.x * 100}
+                  y1={a.y * 100}
+                  x2={b.x * 100}
+                  y2={b.y * 100}
+                  stroke="rgba(255, 255, 255, 0.55)"
+                  strokeWidth="0.4"
+                  strokeDasharray="1.5 1.5"
+                  vectorEffect="non-scaling-stroke"
+                />
+              ))}
               <polygon
                 points={polygonPoints}
                 fill="rgba(220, 38, 38, 0.14)"
                 stroke="#DC2626"
-                strokeWidth="0.6"
+                strokeWidth="2.2"
                 vectorEffect="non-scaling-stroke"
               />
             </svg>
@@ -130,10 +204,22 @@ export function CornerCropModal({
                   top: `${pt.y * 100}%`,
                 }}
                 className={`absolute -translate-x-1/2 -translate-y-1/2 w-8 h-8 sm:w-7 sm:h-7 rounded-full border-[3px] border-white bg-[#DC2626] shadow-lg cursor-grab active:cursor-grabbing flex items-center justify-center transition-transform ${
-                  draggingKey === key ? 'scale-125' : 'hover:scale-110'
+                  draggingKey === key ? 'scale-110 ring-4 ring-red-500/30' : 'hover:scale-110'
                 }`}
               />
             ))}
+
+            {/* Precision 2.5x Magnifier Loupe when dragging */}
+            {draggingKey && activePt && (
+              <div
+                className={`pointer-events-none absolute top-3 z-20 rounded-full overflow-hidden border-[3px] border-white shadow-2xl bg-[#0F1115] ${
+                  activePt.x < 0.5 ? 'right-3' : 'left-3'
+                }`}
+                style={{ width: 104, height: 104 }}
+              >
+                <canvas ref={loupeCanvasRef} width={104} height={104} className="block w-full h-full" />
+              </div>
+            )}
           </div>
         </div>
 

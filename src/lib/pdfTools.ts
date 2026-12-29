@@ -593,76 +593,36 @@ export async function ocrPagesToCleanTextPdf(
 ): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   const font = await doc.embedFont(StandardFonts.Helvetica);
-  const bold = await doc.embedFont(StandardFonts.HelveticaBold);
 
   const pageWidth = 595.28; // Standard A4 width (pt)
   const pageHeight = 841.89; // Standard A4 height (pt)
-  const margin = 52;
+  const margin = 48;
   const maxWidth = pageWidth - margin * 2;
   const lineHeight = fontSize * 1.5;
 
-  const drawFooter = (p: ReturnType<typeof doc.addPage>, num: number) => {
-    p.drawText(`Page ${num}`, {
-      x: pageWidth / 2 - 18,
-      y: 26,
-      size: 8.5,
-      font,
-      color: rgb(0.45, 0.5, 0.58),
-    });
-  };
-
-  let pageNumber = 1;
   let page = doc.addPage([pageWidth, pageHeight]);
   let y = pageHeight - margin;
 
-  const cleanTitle = (title.trim() || 'Scanned Document')
-    .replace(/[^\x20-\x7E\xA0-\xFF]/g, ' ')
-    .trim();
-  page.drawText(cleanTitle.slice(0, 100), {
-    x: margin,
-    y,
-    size: 17,
-    font: bold,
-    color: rgb(0, 0, 0),
-  });
-  y -= 10;
-  page.drawLine({
-    start: { x: margin, y },
-    end: { x: pageWidth - margin, y },
-    thickness: 1,
-    color: rgb(0, 0, 0),
-  });
-  y -= 24;
+  // Set PDF metadata title quietly without printing extra headers on the page
+  if (title.trim()) {
+    doc.setTitle(title.trim().slice(0, 100));
+  }
 
   const nonEmptyPages = pageTexts.length ? pageTexts : [''];
   for (let pIdx = 0; pIdx < nonEmptyPages.length; pIdx++) {
     if (pIdx > 0) {
-      drawFooter(page, pageNumber);
-      pageNumber++;
       page = doc.addPage([pageWidth, pageHeight]);
       y = pageHeight - margin;
     }
 
-    if (nonEmptyPages.length > 1) {
-      page.drawText(`Scanned Page ${pIdx + 1}`, {
-        x: margin,
-        y,
-        size: 9,
-        font: bold,
-        color: rgb(0.5, 0.54, 0.62),
-      });
-      y -= 20;
-    }
-
-    const body = (nonEmptyPages[pIdx] || '').trim() || '(No readable text detected on this page.)';
+    const body = (nonEmptyPages[pIdx] || '').trim();
+    if (!body) continue;
     const paragraphs = body.split(/\r?\n/);
 
     for (const rawPara of paragraphs) {
       if (!rawPara.trim()) {
         y -= lineHeight * 0.65;
-        if (y < margin + 30) {
-          drawFooter(page, pageNumber);
-          pageNumber++;
+        if (y < margin) {
           page = doc.addPage([pageWidth, pageHeight]);
           y = pageHeight - margin;
         }
@@ -677,9 +637,7 @@ export async function ocrPagesToCleanTextPdf(
         if (font.widthOfTextAtSize(candidate, fontSize) <= maxWidth) {
           line = candidate;
         } else {
-          if (y < margin + 30) {
-            drawFooter(page, pageNumber);
-            pageNumber++;
+          if (y < margin) {
             page = doc.addPage([pageWidth, pageHeight]);
             y = pageHeight - margin;
           }
@@ -688,16 +646,14 @@ export async function ocrPagesToCleanTextPdf(
             y,
             size: fontSize,
             font,
-            color: rgb(0.11, 0.14, 0.2),
+            color: rgb(0.08, 0.08, 0.08),
           });
           y -= lineHeight;
           line = word;
         }
       }
       if (line) {
-        if (y < margin + 30) {
-          drawFooter(page, pageNumber);
-          pageNumber++;
+        if (y < margin) {
           page = doc.addPage([pageWidth, pageHeight]);
           y = pageHeight - margin;
         }
@@ -706,14 +662,13 @@ export async function ocrPagesToCleanTextPdf(
           y,
           size: fontSize,
           font,
-          color: rgb(0.11, 0.14, 0.2),
+          color: rgb(0.08, 0.08, 0.08),
         });
         y -= lineHeight;
       }
     }
   }
 
-  drawFooter(page, pageNumber);
   return doc.save();
 }
 
@@ -731,7 +686,7 @@ export async function imageDataUrlsToSearchablePdf(
     const isLandscape = img.width > img.height * 1.12;
     const pageW = isLandscape ? 841.89 : 595.28;
     const pageH = isLandscape ? 595.28 : 841.89;
-    const margin = 20;
+    const margin = 8;
     const availW = pageW - margin * 2;
     const availH = pageH - margin * 2;
     const scale = Math.min(availW / Math.max(img.width, 1), availH / Math.max(img.height, 1));

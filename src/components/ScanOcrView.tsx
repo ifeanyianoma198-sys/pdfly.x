@@ -30,6 +30,7 @@ import { createZipBlob } from '../lib/pdfConverters';
 import { downloadBytes } from '../lib/pdfEngine';
 import {
   detectQuadCorners,
+  detectQuadCornersFromCanvas,
   loadHtmlImage,
   processScanPage,
   type QuadCorners,
@@ -120,11 +121,27 @@ function dataUrlToBytes(dataUrl: string): Uint8Array {
   return bytes;
 }
 
+async function ensureJpegBytes(dataUrl: string): Promise<Uint8Array> {
+  if (dataUrl.startsWith('data:image/jpeg')) {
+    return dataUrlToBytes(dataUrl);
+  }
+  const img = await loadHtmlImage(dataUrl);
+  const c = document.createElement('canvas');
+  c.width = img.naturalWidth;
+  c.height = img.naturalHeight;
+  const ctx = c.getContext('2d');
+  if (!ctx) return dataUrlToBytes(dataUrl);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(0, 0, c.width, c.height);
+  ctx.drawImage(img, 0, 0);
+  return dataUrlToBytes(c.toDataURL('image/jpeg', 0.94));
+}
+
 export function ScanOcrView({ onSaveNewPdf, onOpenDocumentInReader, onNotify }: ScanOcrViewProps) {
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraError, setCameraError] = useState('');
   const [pages, setPages] = useState<ScannedPage[]>([]);
-  const [docTitle, setDocTitle] = useState('Scanned Document');
+  const [docTitle, setDocTitle] = useState('');
   const [outputMode, setOutputMode] = useState<OutputMode>('searchable-scan');
   const [autoOcr, setAutoOcr] = useState(true);
   const [useAiHandwriting, setUseAiHandwriting] = useState(true);
@@ -139,6 +156,7 @@ export function ScanOcrView({ onSaveNewPdf, onOpenDocumentInReader, onNotify }: 
     doc: ReconstructedDocument;
   } | null>(null);
 
+  const [liveQuad, setLiveQuad] = useState<QuadCorners | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const workerRef = useRef<Worker | null>(null);
@@ -149,8 +167,33 @@ export function ScanOcrView({ onSaveNewPdf, onOpenDocumentInReader, onNotify }: 
   const stopCamera = () => {
     streamRef.current?.getTracks().forEach((t) => t.stop());
     streamRef.current = null;
+    setLiveQuad(null);
     setCameraActive(false);
   };
+
+  // Real-time document edge detection overlay while live camera viewfinder is open
+  useEffect(() => {
+    if (!cameraActive) {
+      setLiveQuad(null);
+      return;
+    }
+    const probe = document.createElement('canvas');
+    const pctx = probe.getContext('2d');
+    const timer = window.setInterval(() => {
+      const video = videoRef.current;
+      if (!video || !pctx || video.readyState < 2 || !video.videoWidth || !video.videoHeight) return;
+      const pw = 240;
+      const ph = Math.max(90, Math.round((video.videoHeight / video.videoWidth) * pw));
+      if (probe.width !== pw || probe.height !== ph) {
+        probe.width = pw;
+        probe.height = ph;
+      }
+      pctx.drawImage(video, 0, 0, pw, ph);
+      const { corners, confident } = detectQuadCornersFromCanvas(probe);
+      setLiveQuad(confident ? corners : null);
+    }, 320);
+    return () => window.clearInterval(timer);
+  }, [cameraActive]);
 
   useEffect(() => {
     return () => {
@@ -175,15 +218,24 @@ export function ScanOcrView({ onSaveNewPdf, onOpenDocumentInReader, onNotify }: 
       if (useAiHandwriting) {
         try {
           setOcrProgress('AI carefully reading handwriting & exact text...');
-          // Use clean straightened original color/shading so AI can read faint pencil/pen strokes
-          const aiCrop = await processScanPage(page.originalUrl, page.corners, page.rotation, 'original', 0, 0, 0.84);
+          // Use straightened, shadow-removed enhanced image so faint pencil/pen strokes in shadows read sharply
+          const aiCrop = await processScanPage(
+            page.originalUrl,
+            page.corners,
+            page.rotation,
+            'enhance',
+            0,
+            0,
+            0.9,
+            { maxOut: 1900, outputFormat: 'jpeg' }
+          );
           const res = await fetch('/api/ai/assist', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               mode: 'transcribe',
               prompt:
-                'Transcribe the EXACT content of this scanned page verbatim and neatly. Decipher unclear or messy handwriting carefully without changing, summarizing, or adding any words.',
+                'Return ONLY the exact text visible in this image. Do NOT add titles like "Scanned Document", do NOT start with "Here is" or "This is the", and do NOT add any extra words or explanations.',
               images: [{ dataUrl: aiCrop.dataUrl, mimeType: 'image/jpeg' }],
             }),
           });
@@ -244,9 +296,22 @@ export function ScanOcrView({ onSaveNewPdf, onOpenDocumentInReader, onNotify }: 
     setCameraError('');
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+        video: {
+          facingMode: { ideal: 'environment' },
+          width: { ideal: 2560 },
+          height: { ideal: 1920 },
+        },
         audio: false,
       });
+      // Request continuous autofocus/exposure when supported on Android/iOS cameras
+      const track = stream.getVideoTracks()[0];
+      if (track && typeof track.applyConstraints === 'function') {
+        track
+          .applyConstraints({
+            advanced: [{ focusMode: 'continuous' } as MediaTrackConstraintSet],
+          })
+          .catch(() => {});
+      }
       streamRef.current = stream;
       setCameraActive(true);
       setTimeout(() => {
@@ -270,7 +335,16 @@ export function ScanOcrView({ onSaveNewPdf, onOpenDocumentInReader, onNotify }: 
   ): Promise<ScannedPage> => {
     const img = await loadHtmlImage(originalUrl);
     const corners = detectQuadCorners(img);
-    const processed = await processScanPage(originalUrl, corners, 0, defaultFilter, 0, 0);
+    const processed = await processScanPage(
+      originalUrl,
+      corners,
+      0,
+      defaultFilter,
+      0,
+      0,
+      0.94,
+      { maxOut: 2200, outputFormat: defaultFilter === 'bw' ? 'png' : 'jpeg' }
+    );
     const newPage: ScannedPage = {
       id: `scan_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       originalUrl,
@@ -302,7 +376,8 @@ export function ScanOcrView({ onSaveNewPdf, onOpenDocumentInReader, onNotify }: 
         'original',
         0,
         0,
-        0.88
+        0.9,
+        { maxOut: 1900, outputFormat: 'jpeg' }
       );
       const res = await fetch('/api/ai/assist', {
         method: 'POST',
@@ -369,7 +444,9 @@ export function ScanOcrView({ onSaveNewPdf, onOpenDocumentInReader, onNotify }: 
       nextRotation,
       nextFilter,
       nextBrightness,
-      nextContrast
+      nextContrast,
+      0.94,
+      { maxOut: 2200, outputFormat: nextFilter === 'bw' ? 'png' : 'jpeg' }
     );
 
     const geometryChanged = patch.corners !== undefined || patch.rotation !== undefined;
@@ -403,7 +480,7 @@ export function ScanOcrView({ onSaveNewPdf, onOpenDocumentInReader, onNotify }: 
     const ctx = c.getContext('2d');
     if (!ctx) return;
     ctx.drawImage(video, 0, 0, c.width, c.height);
-    const url = c.toDataURL('image/jpeg', 0.92);
+    const url = c.toDataURL('image/jpeg', 0.95);
 
     if (!convertImmediately) {
       await ingestImageUrl(url);
@@ -508,7 +585,7 @@ export function ScanOcrView({ onSaveNewPdf, onOpenDocumentInReader, onNotify }: 
         }
       }
 
-      const title = docTitle.trim() || 'Scanned Document';
+      const title = docTitle.trim() || `Scan_${new Date().toISOString().slice(0, 10)}`;
       const hasAnyText = workingPages.some((p) => p.ocrText.trim().length > 0);
       setOcrProgress(mode === 'text-pdf' ? 'Building clean text PDF...' : 'Building searchable A4 PDF...');
 
@@ -548,16 +625,18 @@ export function ScanOcrView({ onSaveNewPdf, onOpenDocumentInReader, onNotify }: 
     if (!pages.length) return;
     const stem = (docTitle.trim() || 'Scan').replace(/[^\w\- ]/g, '_');
     if (pages.length === 1) {
-      downloadBytes(dataUrlToBytes(pages[0].processedUrl), `${stem}.jpg`, 'image/jpeg');
-      onNotify('success', 'Downloaded cleaned JPG scan.');
+      const jpgBytes = await ensureJpegBytes(pages[0].processedUrl);
+      downloadBytes(jpgBytes, `${stem}.jpg`, 'image/jpeg');
+      onNotify('success', 'Downloaded crisp JPG scan.');
       return;
     }
-    const zip = await createZipBlob(
-      pages.map((p, idx) => ({
+    const entries = await Promise.all(
+      pages.map(async (p, idx) => ({
         name: `${stem}_page_${idx + 1}.jpg`,
-        bytes: dataUrlToBytes(p.processedUrl),
+        bytes: await ensureJpegBytes(p.processedUrl),
       }))
     );
+    const zip = await createZipBlob(entries);
     downloadBytes(zip, `${stem}_scans.zip`, 'application/zip');
     onNotify('success', `Exported ${pages.length} JPG scans as a ZIP.`);
   };
@@ -726,9 +805,31 @@ export function ScanOcrView({ onSaveNewPdf, onOpenDocumentInReader, onNotify }: 
 
       {/* Live Camera Viewfinder */}
       {cameraActive && (
-        <div className="relative bg-black rounded-2xl overflow-hidden border border-[#252C3B]">
-          <video ref={videoRef} playsInline muted className="w-full max-h-[60vh] object-cover block" />
-          <div className="pointer-events-none absolute inset-6 sm:inset-10 border-2 border-white/70 rounded-xl" />
+        <div className="relative bg-black rounded-2xl overflow-hidden border border-[#252C3B] flex items-center justify-center">
+          <div className="relative inline-block max-w-full">
+            <video ref={videoRef} playsInline muted className="max-w-full max-h-[60vh] w-auto h-auto object-contain block" />
+            {/* Live auto-detected document edge polygon aligned 1:1 to video frame */}
+            {liveQuad ? (
+              <svg
+                viewBox="0 0 100 100"
+                preserveAspectRatio="none"
+                className="pointer-events-none absolute inset-0 w-full h-full"
+              >
+                <polygon
+                  points={`${liveQuad.tl.x * 100},${liveQuad.tl.y * 100} ${liveQuad.tr.x * 100},${liveQuad.tr.y * 100} ${liveQuad.br.x * 100},${liveQuad.br.y * 100} ${liveQuad.bl.x * 100},${liveQuad.bl.y * 100}`}
+                  fill="rgba(220, 38, 38, 0.12)"
+                  stroke="#EF4444"
+                  strokeWidth="2.5"
+                  vectorEffect="non-scaling-stroke"
+                />
+              </svg>
+            ) : (
+              <div className="pointer-events-none absolute inset-6 sm:inset-10 border-2 border-dashed border-white/60 rounded-xl" />
+            )}
+          </div>
+          <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-black/65 backdrop-blur-xs text-white text-[11px] font-medium whitespace-nowrap">
+            {liveQuad ? 'Document locked — tap to scan' : 'Hold steady · fit page inside frame'}
+          </div>
           <div className="absolute bottom-4 inset-x-0 flex flex-wrap items-center justify-center gap-2.5 px-4">
             <button
               disabled={busy}
@@ -789,6 +890,7 @@ export function ScanOcrView({ onSaveNewPdf, onOpenDocumentInReader, onNotify }: 
                     type="text"
                     value={docTitle}
                     onChange={(e) => setDocTitle(e.target.value)}
+                    placeholder="File name (optional)"
                     className="w-full sm:max-w-xs px-3 py-2 text-sm bg-[#F8F9FB] dark:bg-[#0F1115] border border-[#E4E7EC] dark:border-[#252C3B] rounded-lg focus:outline-none focus:border-[#DC2626]"
                   />
                 </div>

@@ -381,15 +381,21 @@ RULES:
 2. Even when handwriting is messy, rushed, cursive, faint, or partially unclear, use visual letter shapes and surrounding sentence context to carefully decipher the EXACT intended text.
 3. Preserve line breaks, paragraph structure, numbering, and layout cleanly and neatly.
 4. For equations or math/science symbols, write clean plain Unicode math (e.g. x², √(x), π, ×, ÷, =, →, ½) — NEVER use LaTeX ($...$, \\frac, \\text).
-5. DO NOT summarize, explain, paraphrase, answer the questions written on the page, or add any introductory/closing commentary.
-6. DO NOT invent or add text that is not on the page. If a word is genuinely unreadable even with context, write [?].
-Output ONLY the neat verbatim transcribed text.`,
+5. DO NOT summarize, explain, paraphrase, answer questions written on the page, or add ANY extra words before or after.
+6. NEVER write phrases like "Here is the text", "This is the transcribed document", "Scanned document", "Transcription:", or markdown code fences.
+7. DO NOT invent or add text that is not on the page. If a word is genuinely unreadable even with context, write [?].
+Start immediately with the very first word visible on the page and end with the very last word.`,
           generation_config: { thinking_level: 'medium' },
           store: false,
         };
       });
 
-      const transcribed = interaction.output_text?.trim() ?? '';
+      const transcribed = (interaction.output_text ?? '')
+        .trim()
+        .replace(/^```[\w-]*\s*\n?/, '')
+        .replace(/\n?```$/, '')
+        .replace(/^(?:sure[!,.]?\s+|okay[!,.]?\s+|certainly[!,.]?\s+)?(?:here\s+is|this\s+is|below\s+is)\s+(?:the\s+)?(?:neat\s+|exact\s+|verbatim\s+|transcribed\s+|scanned\s+)*(?:text|transcription|content|document|page)[^\n:]*:\s*\n+/i, '')
+        .trim();
       res.status(200).json({ type: 'text', text: transcribed });
       return;
     }
