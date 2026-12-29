@@ -570,6 +570,163 @@ Start immediately with the very first word visible on the page and end with the 
     }
   });
 
+  // PDFLY Studio — Gemini AI Design Assistant (poster layouts, palettes, copywriting, layout feedback)
+  app.post('/api/studio/ai', async (req, res) => {
+    try {
+      const ai = getGeminiClient();
+      if (!ai) {
+        res.status(503).json({
+          error: 'GEMINI_API_KEY is not configured. Add it in your environment secrets to use AI Design tools.',
+        });
+        return;
+      }
+
+      const body = req.body ?? {};
+      const task = typeof body.task === 'string' ? body.task : 'generate-poster';
+      const prompt = typeof body.prompt === 'string' ? body.prompt.trim().slice(0, 2000) : '';
+      const width = Number(body.width) || 1080;
+      const height = Number(body.height) || 1350;
+      const existingText = typeof body.existingText === 'string' ? body.existingText.slice(0, 1000) : '';
+      const tone = typeof body.tone === 'string' ? body.tone.slice(0, 40) : 'bold';
+
+      if (task === 'suggest-palette') {
+        const result = await createWithFallback(ai, 'gemini-helium', (model) => ({
+          model,
+          input: `Suggest 4 cohesive, modern color palettes for this design: "${prompt || 'modern creative poster'}". Return valid JSON array of 4 objects with keys: name, bgStart, bgEnd, accent, text, muted (all 6-digit hex strings).`,
+          response_format: {
+            type: 'text' as const,
+            mime_type: 'application/json' as const,
+            schema: {
+              type: 'array' as const,
+              items: {
+                type: 'object' as const,
+                properties: {
+                  name: { type: 'string' as const },
+                  bgStart: { type: 'string' as const },
+                  bgEnd: { type: 'string' as const },
+                  accent: { type: 'string' as const },
+                  text: { type: 'string' as const },
+                  muted: { type: 'string' as const },
+                },
+                required: ['name', 'bgStart', 'bgEnd', 'accent', 'text', 'muted'],
+              },
+            },
+          },
+          generation_config: { thinking_level: 'minimal' as const },
+          store: false,
+        }));
+        const palettes = JSON.parse(result.output_text || '[]');
+        res.json({ palettes });
+        return;
+      }
+
+      if (task === 'rewrite-copy') {
+        const result = await createWithFallback(ai, 'gemini-helium', (model) => ({
+          model,
+          input: `Rewrite this poster/design text in a "${tone}" style so it is punchy, clear, and visually impactful. Return ONLY the rewritten text without quotes or commentary.\n\nOriginal:\n${existingText || prompt}`,
+          generation_config: { thinking_level: 'minimal' as const },
+          store: false,
+        }));
+        res.json({ text: (result.output_text || '').trim().replace(/^["']|["']$/g, '') });
+        return;
+      }
+
+      if (task === 'layout-tips') {
+        const result = await createWithFallback(ai, 'gemini-helium', (model) => ({
+          model,
+          input: `Give 4 concise, actionable graphic design tips to improve this poster layout. Keep each bullet under 18 words.\n\nCanvas: ${width}x${height}\nCurrent layers summary:\n${existingText || prompt}`,
+          generation_config: { thinking_level: 'low' as const },
+          store: false,
+        }));
+        res.json({ text: (result.output_text || '').trim() });
+        return;
+      }
+
+      // generate-poster (default): returns complete editable poster structure as JSON
+      const result = await createWithFallback(ai, 'gemini-helium', (model) => ({
+        model,
+        input: `Design a professional, eye-catching editable poster for: "${prompt || 'Creative Event Poster'}".
+Canvas size: ${width}x${height} px.
+Return JSON with:
+- title (short project title)
+- bgStart, bgEnd (hex gradient colors)
+- accent (hex highlight color)
+- textColor (high-contrast hex for headline)
+- mutedColor (readable hex for body)
+- isDark (boolean)
+- kicker (short uppercase 2-4 words)
+- headline (punchy 2-5 words, may contain \\n)
+- body (1-2 clear sentences with event/offer details)
+- cta (short button label 2-3 words)
+- footer (date, venue, or contact line)`,
+        response_format: {
+          type: 'text' as const,
+          mime_type: 'application/json' as const,
+          schema: {
+            type: 'object' as const,
+            properties: {
+              title: { type: 'string' as const },
+              bgStart: { type: 'string' as const },
+              bgEnd: { type: 'string' as const },
+              accent: { type: 'string' as const },
+              textColor: { type: 'string' as const },
+              mutedColor: { type: 'string' as const },
+              isDark: { type: 'boolean' as const },
+              kicker: { type: 'string' as const },
+              headline: { type: 'string' as const },
+              body: { type: 'string' as const },
+              cta: { type: 'string' as const },
+              footer: { type: 'string' as const },
+            },
+            required: ['title', 'bgStart', 'bgEnd', 'accent', 'textColor', 'mutedColor', 'isDark', 'kicker', 'headline', 'body', 'cta', 'footer'],
+          },
+        },
+        generation_config: { thinking_level: 'low' as const },
+        store: false,
+      }));
+      const design = JSON.parse(result.output_text || '{}');
+      res.json({ design });
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Studio AI error.';
+      console.error('Studio AI error:', msg);
+      res.status(isQuotaOrRateLimitError(error) ? 429 : 500).json({ error: msg.slice(0, 220) });
+    }
+  });
+
+  // PDFLY Studio — Gemini AI Background / Illustration Generator
+  app.post('/api/studio/ai-image', async (req, res) => {
+    try {
+      const ai = getGeminiClient();
+      if (!ai) {
+        res.status(503).json({
+          error: 'GEMINI_API_KEY is not configured. Add it in your environment secrets to generate AI backgrounds.',
+        });
+        return;
+      }
+      const prompt = typeof req.body?.prompt === 'string' ? req.body.prompt.trim().slice(0, 1200) : '';
+      if (!prompt) {
+        res.status(400).json({ error: 'Please enter a description of the image or background.' });
+        return;
+      }
+      const interaction = await ai.interactions.create({
+        model: 'gemini-3.1-flash-lite-image',
+        input: `High-resolution clean graphic design background or illustration, no text overlay: ${prompt}`,
+        store: false,
+      });
+      const outImg = interaction.output_image;
+      if (!outImg?.data) {
+        res.status(502).json({ error: 'No image was generated. Please try a different prompt.' });
+        return;
+      }
+      const mimeType = outImg.mime_type || 'image/png';
+      res.json({ dataUrl: `data:${mimeType};base64,${outImg.data}`, mimeType });
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'AI image generation failed.';
+      console.error('Studio AI image error:', msg);
+      res.status(isQuotaOrRateLimitError(error) ? 429 : 500).json({ error: msg.slice(0, 220) });
+    }
+  });
+
   if (!isProduction) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({

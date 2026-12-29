@@ -20,6 +20,7 @@ import {
   QrCode,
 } from 'lucide-react';
 import type { NavSection, PdfDocumentRecord, ToolId } from '../types/pdf';
+import type { StudioProject } from '../types/studio';
 import { formatBytes, formatRelativeDate } from '../lib/indexedDb';
 import { useLanguage } from '../lib/LanguageContext';
 import { PdfFileIcon } from './PdfLogo';
@@ -43,6 +44,7 @@ interface HomeDashboardProps {
   onSaveNewPdf: (title: string, bytes: Uint8Array, source: 'created') => Promise<void>;
   onAskAiWithPrompt: (prompt: string) => void;
   onNotify: (type: 'success' | 'error' | 'info', msg: string) => void;
+  onOpenStudioProject: (project: StudioProject) => void;
 }
 
 const QUICK_TOOLS: Array<{
@@ -77,6 +79,7 @@ export function HomeDashboard({
   onSaveNewPdf,
   onAskAiWithPrompt,
   onNotify,
+  onOpenStudioProject,
 }: HomeDashboardProps) {
   const { t } = useLanguage();
   const [search, setSearch] = useState('');
@@ -284,6 +287,7 @@ export function HomeDashboard({
         onSaveNewPdf={onSaveNewPdf}
         onAskAiWithPrompt={onAskAiWithPrompt}
         onNotify={onNotify}
+        onOpenStudioProject={onOpenStudioProject}
       />
 
       {/* Document Shelf */}

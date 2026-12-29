@@ -67,12 +67,20 @@ import { AiAssistantView } from './components/AiAssistantView';
 import { FilesView } from './components/FilesView';
 import { CreatePdfModal } from './components/CreatePdfModal';
 import { PdfReaderView } from './components/PdfReaderView';
+import { StudioView } from './components/StudioView';
 import { CommandPalette } from './components/CommandPalette';
 import { PdfLogo } from './components/PdfLogo';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { LanguageSelectScreen } from './components/LanguageSelectScreen';
 import { WelcomeAuthScreen } from './components/WelcomeAuthScreen';
 import { ProfileModal, type ThemeMode } from './components/ProfileModal';
+import {
+  getStudioProject,
+  listStudioProjects,
+  loadAppResumeState,
+  saveAppResumeState,
+} from './lib/studioStorage';
+import type { StudioProject } from './types/studio';
 import {
   extractFilesFromDataTransfer,
   getFolderNameFromRelativePath,
@@ -90,7 +98,9 @@ const NAV_ITEMS: Array<{ id: NavSection; icon: typeof Home }> = [
 ];
 
 export default function App() {
-  const [section, setSection] = useState<NavSection>('home');
+  const initialResumeRef = useRef(loadAppResumeState());
+  const resumedRef = useRef(false);
+  const [section, setSection] = useState<NavSection>(() => initialResumeRef.current?.section || 'home');
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => {
     try {
       const saved = localStorage.getItem('pdfly-theme');
@@ -113,7 +123,10 @@ export default function App() {
   const [createOpen, setCreateOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
   const [draggingFiles, setDraggingFiles] = useState(false);
-  const [activeToolId, setActiveToolId] = useState<ToolId | null>(null);
+  const [activeToolId, setActiveToolId] = useState<ToolId | null>(
+    () => initialResumeRef.current?.activeToolId || null
+  );
+  const [studioProject, setStudioProject] = useState<StudioProject | null>(null);
   const [readerDoc, setReaderDoc] = useState<PdfDocumentRecord | null>(null);
   const [readerBytes, setReaderBytes] = useState<Uint8Array | null>(null);
   const [aiInitialDocId, setAiInitialDocId] = useState<string | null>(null);
@@ -244,6 +257,34 @@ export default function App() {
         setDocuments(nextDocs);
         setFolders(localFolders);
         await refreshStorage(nextDocs);
+
+        // Restore last active Studio project or PDF reader automatically on launch
+        if (!resumedRef.current) {
+          resumedRef.current = true;
+          const resume = initialResumeRef.current;
+          if (resume?.studioOpen) {
+            let proj: StudioProject | null = null;
+            if (resume.studioProjectId) {
+              proj = await getStudioProject(resume.studioProjectId).catch(() => null);
+            }
+            if (!proj) {
+              const all = await listStudioProjects().catch(() => []);
+              proj = all[0] || null;
+            }
+            if (active && proj) {
+              setStudioProject(proj);
+            }
+          } else if (resume?.readerDocId) {
+            const target = nextDocs.find((d) => d.id === resume.readerDocId && !d.trashed);
+            if (target) {
+              const blob = await getDocumentBlob(target.id).catch(() => null);
+              if (active && blob) {
+                setReaderBytes(blob);
+                setReaderDoc(target);
+              }
+            }
+          }
+        }
       } catch (err) {
         notify('error', err instanceof Error ? err.message : 'Failed to load local workspace.');
       } finally {
@@ -254,6 +295,18 @@ export default function App() {
       active = false;
     };
   }, [notify, refreshStorage]);
+
+  // Persist navigation & active editor state so the app resumes where the user left off
+  useEffect(() => {
+    if (loading) return;
+    saveAppResumeState({
+      section,
+      activeToolId,
+      studioOpen: Boolean(studioProject),
+      studioProjectId: studioProject?.id ?? null,
+      readerDocId: readerDoc?.id ?? null,
+    });
+  }, [loading, section, activeToolId, studioProject, readerDoc]);
 
   // Listen to optional Firebase auth state & finish any redirect sign-in
   useEffect(() => {
@@ -1039,6 +1092,7 @@ export default function App() {
                   setAiInitialExcerpt(prompt);
                   setSection('ai');
                 }}
+                onOpenStudioProject={(project) => setStudioProject(project)}
                 onNotify={notify}
               />
             ) : section === 'tools' ? (
@@ -1205,6 +1259,21 @@ export default function App() {
               setReaderDoc(null);
               setReaderBytes(null);
               setSection('ai');
+            }}
+            onNotify={notify}
+          />
+        )}
+
+        {/* Full-Screen PDFLY Studio Graphic Design Editor */}
+        {studioProject && (
+          <StudioView
+            initialProject={studioProject}
+            onBack={() => setStudioProject(null)}
+            onProjectChange={(id) =>
+              saveAppResumeState({ studioOpen: true, studioProjectId: id })
+            }
+            onSaveToLibrary={async (title, bytes, src) => {
+              await saveNewPdfRecord(title, bytes, src);
             }}
             onNotify={notify}
           />

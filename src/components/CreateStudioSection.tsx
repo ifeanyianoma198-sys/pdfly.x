@@ -15,6 +15,10 @@ import {
   Send,
 } from 'lucide-react';
 import {
+  Sparkles,
+  PenTool,
+} from 'lucide-react';
+import {
   STUDIO_TEMPLATES,
   TemplateStudioModal,
   type StudioTemplateDef,
@@ -22,7 +26,12 @@ import {
 } from './TemplateStudioModal';
 import { QuickImageToolsModal } from './QuickImageToolsModal';
 import { useLanguage } from '../lib/LanguageContext';
+import {
+  createBlankStudioProject,
+  createProjectFromCatalogTemplate,
+} from '../lib/studioTemplates';
 import type { NavSection, ToolId } from '../types/pdf';
+import type { StudioProject } from '../types/studio';
 
 interface CreateStudioSectionProps {
   onCreatePdfClick: () => void;
@@ -31,6 +40,7 @@ interface CreateStudioSectionProps {
   onSaveNewPdf: (title: string, bytes: Uint8Array, source: 'created') => Promise<void>;
   onAskAiWithPrompt: (prompt: string) => void;
   onNotify: (type: 'success' | 'error' | 'info', msg: string) => void;
+  onOpenStudioProject?: (project: StudioProject) => void;
 }
 
 const TEMPLATE_TABS: Array<{ id: 'all' | TemplateCategory }> = [
@@ -354,6 +364,7 @@ export function CreateStudioSection({
   onSaveNewPdf,
   onAskAiWithPrompt,
   onNotify,
+  onOpenStudioProject,
 }: CreateStudioSectionProps) {
   const { t } = useLanguage();
   const [actionsOpen, setActionsOpen] = useState(true);
@@ -364,6 +375,17 @@ export function CreateStudioSection({
   const [promptText, setPromptText] = useState('');
   const [imageModalMode, setImageModalMode] = useState<'edit' | 'remove-bg' | null>(null);
   const [listening, setListening] = useState(false);
+
+  const openTemplateInEditor = (tpl: StudioTemplateDef | null, seed = '') => {
+    if (!tpl) return;
+    if (onOpenStudioProject) {
+      const proj = createProjectFromCatalogTemplate(tpl, seed);
+      onOpenStudioProject(proj);
+      return;
+    }
+    setPromptSeed(seed);
+    setSelectedTemplate(tpl);
+  };
 
   const filteredTemplates = useMemo(() => {
     if (activeTab === 'all') return STUDIO_TEMPLATES;
@@ -381,23 +403,17 @@ export function CreateStudioSection({
     if (!q) return;
     const low = q.toLowerCase();
     if (low.includes('resume') || low.includes('cv')) {
-      setPromptSeed('');
-      setSelectedTemplate(STUDIO_TEMPLATES.find((tpl) => tpl.id === 'modern-resume') || null);
+      openTemplateInEditor(STUDIO_TEMPLATES.find((tpl) => tpl.id === 'modern-resume') || null, '');
     } else if (low.includes('match') || low.includes('football') || low.includes('sport')) {
-      setPromptSeed(q);
-      setSelectedTemplate(STUDIO_TEMPLATES.find((tpl) => tpl.id === 'match-flyer') || null);
+      openTemplateInEditor(STUDIO_TEMPLATES.find((tpl) => tpl.id === 'match-flyer') || null, q);
     } else if (low.includes('research') || low.includes('project') || low.includes('science')) {
-      setPromptSeed(q);
-      setSelectedTemplate(STUDIO_TEMPLATES.find((tpl) => tpl.id === 'research-poster') || null);
+      openTemplateInEditor(STUDIO_TEMPLATES.find((tpl) => tpl.id === 'research-poster') || null, q);
     } else if (low.includes('greeting') || low.includes('whatsapp') || low.includes('birthday') || low.includes('card')) {
-      setPromptSeed(q);
-      setSelectedTemplate(STUDIO_TEMPLATES.find((tpl) => tpl.id === 'greeting-card') || null);
+      openTemplateInEditor(STUDIO_TEMPLATES.find((tpl) => tpl.id === 'greeting-card') || null, q);
     } else if (low.includes('instagram') || low.includes('social')) {
-      setPromptSeed(q);
-      setSelectedTemplate(STUDIO_TEMPLATES.find((tpl) => tpl.id === 'ig-promo') || null);
+      openTemplateInEditor(STUDIO_TEMPLATES.find((tpl) => tpl.id === 'ig-promo') || null, q);
     } else if (low.includes('poster') || low.includes('flyer')) {
-      setPromptSeed(q);
-      setSelectedTemplate(STUDIO_TEMPLATES.find((tpl) => tpl.id === 'swiss-design') || null);
+      openTemplateInEditor(STUDIO_TEMPLATES.find((tpl) => tpl.id === 'swiss-design') || null, q);
     } else {
       onAskAiWithPrompt(q);
     }
@@ -446,10 +462,7 @@ export function CreateStudioSection({
       label: t.createResume,
       icon: FileText,
       boxClass: 'bg-teal-50 dark:bg-[#102627] border-teal-200 dark:border-teal-900/60 text-teal-600 dark:text-teal-300',
-      onClick: () => {
-        setPromptSeed('');
-        setSelectedTemplate(STUDIO_TEMPLATES.find((tpl) => tpl.id === 'modern-resume') || null);
-      },
+      onClick: () => openTemplateInEditor(STUDIO_TEMPLATES.find((tpl) => tpl.id === 'modern-resume') || null, ''),
     },
     {
       label: t.ideasToPdf,
@@ -467,19 +480,13 @@ export function CreateStudioSection({
       label: t.createFlyer,
       icon: LayoutGrid,
       boxClass: 'bg-purple-50 dark:bg-[#221733] border-purple-200 dark:border-purple-900/60 text-purple-600 dark:text-purple-300',
-      onClick: () => {
-        setPromptSeed('');
-        setSelectedTemplate(STUDIO_TEMPLATES.find((tpl) => tpl.id === 'match-flyer') || null);
-      },
+      onClick: () => openTemplateInEditor(STUDIO_TEMPLATES.find((tpl) => tpl.id === 'match-flyer') || null, ''),
     },
     {
       label: t.whatsappGreetings,
       icon: MessageCircleHeart,
       boxClass: 'bg-pink-50 dark:bg-[#2D1422] border-pink-200 dark:border-pink-900/60 text-pink-600 dark:text-pink-300',
-      onClick: () => {
-        setPromptSeed('');
-        setSelectedTemplate(STUDIO_TEMPLATES.find((tpl) => tpl.id === 'greeting-card') || null);
-      },
+      onClick: () => openTemplateInEditor(STUDIO_TEMPLATES.find((tpl) => tpl.id === 'greeting-card') || null, ''),
     },
     {
       label: t.removeBackground,
@@ -511,19 +518,56 @@ export function CreateStudioSection({
     <section className="space-y-6 rounded-2xl bg-white dark:bg-[#12151C] border border-[#E5E7EB] dark:border-[#242A36] p-4 sm:p-6 surface-card">
       {/* Collapsible Quick actions grid */}
       <div className="space-y-4">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2">
           <h2 className="text-lg sm:text-xl font-bold text-[#111827] dark:text-white tracking-tight">
             {t.quickActions}
           </h2>
+          <div className="flex items-center gap-2">
+            {onOpenStudioProject && (
+              <button
+                type="button"
+                onClick={() => onOpenStudioProject(createBlankStudioProject())}
+                className="btn-tactile inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs font-semibold shadow-sm whitespace-nowrap"
+              >
+                <PenTool className="w-3.5 h-3.5" />
+                Open Design Studio
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setActionsOpen((v) => !v)}
+              aria-label={actionsOpen ? 'Collapse quick actions' : 'Expand quick actions'}
+              className="w-9 h-9 rounded-full bg-[#F3F4F6] dark:bg-[#232730] hover:bg-[#E5E7EB] dark:hover:bg-[#2E3442] flex items-center justify-center transition-colors shrink-0"
+            >
+              {actionsOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+            </button>
+          </div>
+        </div>
+
+        {onOpenStudioProject && (
           <button
             type="button"
-            onClick={() => setActionsOpen((v) => !v)}
-            aria-label={actionsOpen ? 'Collapse quick actions' : 'Expand quick actions'}
-            className="w-9 h-9 rounded-full bg-[#F3F4F6] dark:bg-[#232730] hover:bg-[#E5E7EB] dark:hover:bg-[#2E3442] flex items-center justify-center transition-colors"
+            onClick={() => onOpenStudioProject(createBlankStudioProject())}
+            className="w-full flex items-center justify-between gap-3 px-4 py-3.5 rounded-2xl bg-gradient-to-r from-[#181B24] via-[#1F2433] to-[#2B161B] hover:brightness-110 text-white border border-[#2C3344] transition-all text-left"
           >
-            {actionsOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-xl bg-[#DC2626] flex items-center justify-center shrink-0 shadow-md">
+                <Sparkles className="w-5 h-5 text-white" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-sm font-bold tracking-tight truncate">
+                  PDFLY Studio — Full-Screen Design Editor
+                </div>
+                <div className="text-[11px] text-white/75 truncate">
+                  Layers, AI poster creator, background remover, multi-page artboards & print PDF export
+                </div>
+              </div>
+            </div>
+            <span className="px-3 py-1.5 rounded-lg bg-white/15 text-xs font-semibold whitespace-nowrap shrink-0">
+              Start Design
+            </span>
           </button>
-        </div>
+        )}
 
         {actionsOpen && (
           <div className="grid grid-cols-4 sm:grid-cols-4 lg:grid-cols-8 gap-3">
@@ -586,10 +630,7 @@ export function CreateStudioSection({
             <button
               key={tpl.id}
               type="button"
-              onClick={() => {
-                setPromptSeed('');
-                setSelectedTemplate(tpl);
-              }}
+              onClick={() => openTemplateInEditor(tpl, '')}
               className="group text-left space-y-1.5 focus:outline-none"
             >
               <div className="aspect-[3/4] w-full rounded-xl overflow-hidden border border-[#E5E7EB] dark:border-[#2B3242] shadow-sm group-hover:border-[#DC2626] group-hover:shadow-md transition-all">

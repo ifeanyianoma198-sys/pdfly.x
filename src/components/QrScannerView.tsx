@@ -923,70 +923,47 @@ export function QrScannerView({
 
       {/* LIVE CAMERA SCANNER (QR & Barcode) */}
       {(tab === 'qr' || tab === 'barcode') && (
-        <div className="rounded-2xl bg-[#0B0E14] border border-[#1E2634] overflow-hidden p-4 sm:p-6 space-y-4 text-white">
-          <div className="relative mx-auto max-w-lg aspect-[4/3] rounded-2xl overflow-hidden bg-black flex items-center justify-center">
+        <div className="rounded-3xl bg-[#05070A] border border-[#1B202C] overflow-hidden px-4 py-6 sm:p-8 flex flex-col items-center gap-5 text-white shadow-2xl">
+          {/* Clean Rounded Viewfinder */}
+          <div className="relative w-full max-w-md aspect-[4/3] rounded-[28px] overflow-hidden bg-[#0D0B0A] flex items-center justify-center ring-1 ring-white/10 shadow-[0_20px_60px_-20px_rgba(239,68,68,0.28)]">
             <video ref={videoRef} playsInline muted className="w-full h-full object-cover" />
 
-            {/* Top-right Quick Camera Controls (Torch Light & Camera Switch) */}
-            {cameraActive && (
-              <div className="absolute top-3 right-3 z-20 flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={toggleTorch}
-                  aria-label={torchOn ? 'Turn off torch light' : 'Turn on torch light'}
-                  title={torchOn ? 'Turn off torch light' : 'Turn on torch light'}
-                  className={`w-10 h-10 rounded-full flex items-center justify-center backdrop-blur-md border transition-colors ${
-                    torchOn
-                      ? 'bg-amber-400 text-black border-amber-300 shadow-[0_0_16px_rgba(251,191,36,0.65)]'
-                      : 'bg-black/55 hover:bg-black/75 text-white border-white/15'
-                  }`}
-                >
-                  {torchOn ? <FlashlightOff className="w-4 h-4" /> : <Flashlight className="w-4 h-4" />}
-                </button>
-                {devices.length > 1 && (
-                  <button
-                    type="button"
-                    onClick={switchCamera}
-                    aria-label={t.qrSwitchCamera}
-                    title={t.qrSwitchCamera}
-                    className="w-10 h-10 rounded-full flex items-center justify-center bg-black/55 hover:bg-black/75 text-white backdrop-blur-md border border-white/15 transition-colors"
-                  >
-                    <RefreshCw className="w-4 h-4" />
-                  </button>
-                )}
-              </div>
-            )}
+            {/* Subtle Edge Vignette */}
+            <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_center,transparent_46%,rgba(0,0,0,0.62)_100%)]" />
 
-            {/* Centered Transparent Viewfinder with Animated Corner Brackets & 60 FPS Laser Beam */}
-            <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+            {/* Centered Transparent Viewfinder with Thick Glowing Corner Brackets & Laser Beam */}
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-5">
               <div
-                className={`relative rounded-2xl shadow-[0_0_0_9999px_rgba(4,6,10,0.58)] overflow-hidden transition-colors duration-300 ${
-                  tab === 'barcode' ? 'w-[82%] h-[38%]' : 'w-[60%] aspect-square'
+                className={`relative rounded-[22px] overflow-hidden transition-colors duration-300 ${
+                  tab === 'barcode' ? 'w-full h-[64%]' : 'w-full h-full'
                 } ${scanPhase === 'success' ? 'bg-emerald-500/15' : ''}`}
               >
-                {/* Four Animated Glowing Corner Brackets */}
                 {(['tl', 'tr', 'bl', 'br'] as const).map((pos) => {
                   const isSuccess = scanPhase === 'success';
-                  const baseColor = isSuccess ? 'border-emerald-400' : scanPhase === 'detecting' || scanPhase === 'reading' ? 'border-amber-400' : 'border-[#EF4444]';
+                  const baseColor = isSuccess
+                    ? 'border-emerald-400'
+                    : scanPhase === 'detecting' || scanPhase === 'reading'
+                      ? 'border-amber-400'
+                      : 'border-[#EF4444]';
                   const posCls =
                     pos === 'tl'
-                      ? 'top-0 left-0 border-t-[4px] border-l-[4px] rounded-tl-2xl'
+                      ? 'top-0 left-0 border-t-[5px] border-l-[5px] rounded-tl-[20px]'
                       : pos === 'tr'
-                        ? 'top-0 right-0 border-t-[4px] border-r-[4px] rounded-tr-2xl'
+                        ? 'top-0 right-0 border-t-[5px] border-r-[5px] rounded-tr-[20px]'
                         : pos === 'bl'
-                          ? 'bottom-0 left-0 border-b-[4px] border-l-[4px] rounded-bl-2xl'
-                          : 'bottom-0 right-0 border-b-[4px] border-r-[4px] rounded-br-2xl';
+                          ? 'bottom-0 left-0 border-b-[5px] border-l-[5px] rounded-bl-[20px]'
+                          : 'bottom-0 right-0 border-b-[5px] border-r-[5px] rounded-br-[20px]';
                   return (
                     <span
                       key={pos}
-                      className={`absolute w-8 h-8 transition-colors duration-300 ${posCls} ${baseColor} ${
+                      className={`absolute w-12 h-12 sm:w-14 sm:h-14 transition-colors duration-300 ${posCls} ${baseColor} ${
                         cameraActive && !isSuccess && !pageHidden ? 'pdfly-corner-pulse' : ''
                       }`}
                     />
                   );
                 })}
 
-                {/* Smooth Moving Horizontal Laser Beam with Soft Fading Light Trail */}
+                {/* Smooth Moving Horizontal Laser Beam */}
                 {cameraActive && scanPhase !== 'success' && (
                   <div
                     className={`${
@@ -1008,8 +985,8 @@ export function QrScannerView({
 
                 {/* Green Checkmark Confirmation Overlay on Real Scan */}
                 {scanPhase === 'success' && (
-                  <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-emerald-950/60 backdrop-blur-[2px]">
-                    <div className="w-16 h-16 rounded-full bg-emerald-500 shadow-[0_0_28px_rgba(16,185,129,0.75)] flex items-center justify-center pdfly-success-pop">
+                  <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-emerald-950/65 backdrop-blur-[2px]">
+                    <div className="w-16 h-16 rounded-full bg-emerald-500 shadow-[0_0_28px_rgba(16,185,129,0.8)] flex items-center justify-center pdfly-success-pop">
                       <svg viewBox="0 0 28 28" className="w-9 h-9" fill="none">
                         <path
                           d="M6.5 14.5L11.8 19.8L22 9"
@@ -1029,44 +1006,18 @@ export function QrScannerView({
               </div>
             </div>
 
-            {/* Live Honest Scanning Status Pill */}
-            {cameraActive && (
-              <div className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 px-3.5 py-1.5 rounded-full bg-black/70 backdrop-blur-md border border-white/10 flex items-center gap-2 text-xs font-medium whitespace-nowrap">
-                <span
-                  className={`w-2 h-2 rounded-full ${
-                    scanPhase === 'success'
-                      ? 'bg-emerald-400'
-                      : scanPhase === 'detecting' || scanPhase === 'reading'
-                        ? 'bg-amber-400 animate-pulse'
-                        : 'bg-[#EF4444] animate-pulse'
-                  }`}
-                />
-                <span>
-                  {scanPhase === 'success'
-                    ? 'Scan successful'
-                    : scanPhase === 'reading'
-                      ? 'Reading information...'
-                      : scanPhase === 'detecting'
-                        ? 'Detecting code...'
-                        : tab === 'barcode'
-                          ? 'Looking for barcode...'
-                          : 'Looking for QR code...'}
-                </span>
-              </div>
-            )}
-
             {!cameraActive && (
               <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 text-center bg-black/78">
                 <ScanLine className="w-10 h-10 text-[#EF4444]" />
                 <p className="text-sm text-gray-200 max-w-xs">
                   {cameraError ||
                     (tab === 'qr'
-                      ? 'Point your camera at any QR code to decode it instantly.'
+                      ? 'Point your camera at any QR code to decode it.'
                       : 'Supports EAN-13, EAN-8, UPC-A, UPC-E, Code 128, Code 39, ITF, PDF417 & Data Matrix.')}
                 </p>
                 <button
                   onClick={() => startCamera()}
-                  className="inline-flex items-center gap-2 px-5 h-11 rounded-full bg-[#DC2626] hover:bg-[#B91C1C] text-white text-sm font-semibold shadow-lg shadow-red-600/25"
+                  className="inline-flex items-center gap-2 px-5 h-11 rounded-full bg-[#DC2626] hover:bg-[#B91C1C] text-white text-sm font-semibold shadow-lg shadow-red-600/30"
                 >
                   <Camera className="w-4 h-4" />
                   {t.qrStartCamera}
@@ -1075,39 +1026,79 @@ export function QrScannerView({
             )}
           </div>
 
-          <div className="flex flex-wrap items-center justify-center gap-2.5">
-            {cameraActive && (
-              <>
-                <button
-                  onClick={stopCamera}
-                  className="inline-flex items-center gap-2 px-4 h-10 rounded-full bg-white/10 hover:bg-white/20 text-sm font-medium"
-                >
-                  <X className="w-4 h-4" />
+          {/* Centered Status Pill Directly Below Viewfinder */}
+          {cameraActive && (
+            <div className="px-6 py-2.5 rounded-full bg-[#0E1117] border border-white/15 flex items-center gap-3 text-sm sm:text-base font-medium text-white shadow-inner">
+              <span
+                className={`w-3 h-3 rounded-full shrink-0 ${
+                  scanPhase === 'success'
+                    ? 'bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,0.9)]'
+                    : scanPhase === 'detecting' || scanPhase === 'reading'
+                      ? 'bg-amber-400 animate-pulse shadow-[0_0_10px_rgba(251,191,36,0.9)]'
+                      : 'bg-[#EF4444] animate-pulse shadow-[0_0_10px_rgba(239,68,68,0.9)]'
+                }`}
+              />
+              <span>
+                {scanPhase === 'success'
+                  ? 'Scan successful'
+                  : scanPhase === 'reading'
+                    ? 'Reading information...'
+                    : scanPhase === 'detecting'
+                      ? 'Detecting code...'
+                      : tab === 'barcode'
+                        ? 'Looking for barcode...'
+                        : 'Looking for QR code...'}
+              </span>
+            </div>
+          )}
+
+          {/* 3-Column Dark Rounded Action Cards (Stop Camera / Flashlight / Switch Camera) */}
+          {cameraActive && (
+            <div className="w-full max-w-md grid grid-cols-3 gap-3">
+              <button
+                type="button"
+                onClick={stopCamera}
+                className="flex flex-col items-center justify-center gap-2 py-4 px-2 rounded-2xl bg-[#12151E] hover:bg-[#1A1F2B] active:scale-[0.97] border border-white/12 text-white transition-all"
+              >
+                <X className="w-6 h-6 stroke-[2]" />
+                <span className="text-xs sm:text-[13px] font-medium leading-tight text-center">
                   {t.qrStopCamera}
-                </button>
-                <button
-                  onClick={toggleTorch}
-                  className={`inline-flex items-center gap-2 px-4 h-10 rounded-full text-sm font-medium transition-colors ${
-                    torchOn
-                      ? 'bg-amber-400 text-black shadow-[0_0_16px_rgba(251,191,36,0.5)]'
-                      : 'bg-white/10 hover:bg-white/20 text-white'
-                  }`}
-                >
-                  {torchOn ? <FlashlightOff className="w-4 h-4" /> : <Flashlight className="w-4 h-4" />}
-                  {t.qrFlashlight} {torchOn ? 'On' : 'Off'}
-                </button>
-                {devices.length > 1 && (
-                  <button
-                    onClick={switchCamera}
-                    className="inline-flex items-center gap-2 px-4 h-10 rounded-full bg-white/10 hover:bg-white/20 text-sm font-medium"
-                  >
-                    <RefreshCw className="w-4 h-4" />
-                    {t.qrSwitchCamera}
-                  </button>
-                )}
-              </>
-            )}
-          </div>
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={toggleTorch}
+                className={`flex flex-col items-center justify-center gap-2 py-4 px-2 rounded-2xl active:scale-[0.97] border transition-all ${
+                  torchOn
+                    ? 'bg-amber-400/20 border-amber-400/60 text-amber-200 shadow-[0_0_24px_rgba(251,191,36,0.22)]'
+                    : 'bg-[#12151E] hover:bg-[#1A1F2B] border-white/12 text-white'
+                }`}
+              >
+                {torchOn ? <FlashlightOff className="w-6 h-6 stroke-[2]" /> : <Flashlight className="w-6 h-6 stroke-[2]" />}
+                <span className="text-xs sm:text-[13px] font-medium leading-tight text-center">
+                  {t.qrFlashlight}
+                  <br />
+                  {torchOn ? 'On' : 'Off'}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (devices.length > 1) {
+                    switchCamera();
+                  } else {
+                    onNotify('info', 'Only one camera was detected on this device.');
+                  }
+                }}
+                className="flex flex-col items-center justify-center gap-2 py-4 px-2 rounded-2xl bg-[#12151E] hover:bg-[#1A1F2B] active:scale-[0.97] border border-white/12 text-white transition-all"
+              >
+                <RefreshCw className="w-6 h-6 stroke-[2]" />
+                <span className="text-xs sm:text-[13px] font-medium leading-tight text-center">
+                  {t.qrSwitchCamera}
+                </span>
+              </button>
+            </div>
+          )}
         </div>
       )}
 
