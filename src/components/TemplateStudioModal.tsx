@@ -2,115 +2,16 @@ import { useEffect, useRef, useState } from 'react';
 import { Download, ImagePlus, Loader2, Save, Share2, X } from 'lucide-react';
 import { imageDataUrlsToSearchablePdf } from '../lib/pdfTools';
 import { downloadBytes, shareOrDownloadFile } from '../lib/pdfEngine';
+import {
+  STUDIO_TEMPLATES,
+  type StudioTemplateDef,
+  type TemplateCategory,
+  type TemplatePattern,
+} from '../data/templateCatalog';
 
-export type TemplateCategory = 'flyer' | 'resume' | 'instagram' | 'card' | 'academic';
+export { STUDIO_TEMPLATES, type StudioTemplateDef, type TemplateCategory };
 
-export interface StudioTemplateDef {
-  id: string;
-  name: string;
-  category: TemplateCategory;
-  width: number;
-  height: number;
-  defaultAccent: string;
-  fields: Array<{ key: string; label: string; defaultValue: string; multiline?: boolean }>;
-}
-
-export const STUDIO_TEMPLATES: StudioTemplateDef[] = [
-  {
-    id: 'match-flyer',
-    name: 'Event & Match Flyer',
-    category: 'flyer',
-    width: 1080,
-    height: 1350,
-    defaultAccent: '#16A34A',
-    fields: [
-      { key: 'kicker', label: 'Top Header', defaultValue: 'FOOTBALL TOURNAMENT' },
-      { key: 'headline', label: 'Main Headline', defaultValue: 'MATCH DAY' },
-      { key: 'matchup', label: 'Subheadline / Teams', defaultValue: 'TEAM WARRIORS VS TEAM EMPEROR' },
-      { key: 'date', label: 'Date & Time', defaultValue: 'SATURDAY · 4:00 PM' },
-      { key: 'venue', label: 'Venue / Contact', defaultValue: 'City Arena · Entry Free' },
-    ],
-  },
-  {
-    id: 'research-poster',
-    name: 'Research Project Poster',
-    category: 'academic',
-    width: 1080,
-    height: 1400,
-    defaultAccent: '#B43618',
-    fields: [
-      { key: 'title', label: 'Project Title', defaultValue: 'Project Title' },
-      { key: 'subtitle', label: 'Subtitle', defaultValue: 'Research Project' },
-      { key: 'background', label: 'Background Research', defaultValue: 'Summarize key facts, prior studies, and context for your investigation.', multiline: true },
-      { key: 'purpose', label: 'Purpose', defaultValue: 'State clearly what question this project answers.', multiline: true },
-      { key: 'hypothesis', label: 'Hypothesis', defaultValue: 'Write your testable prediction here.', multiline: true },
-      { key: 'result', label: 'Result', defaultValue: 'Key findings, measurements, and observations.', multiline: true },
-      { key: 'conclusion', label: 'Conclusion', defaultValue: 'Explain whether your results supported the hypothesis.', multiline: true },
-    ],
-  },
-  {
-    id: 'modern-resume',
-    name: 'Modern Resume',
-    category: 'resume',
-    width: 1080,
-    height: 1528,
-    defaultAccent: '#DC2626',
-    fields: [
-      { key: 'name', label: 'Full Name', defaultValue: 'Jordan Taylor' },
-      { key: 'role', label: 'Job Title', defaultValue: 'Product Designer' },
-      { key: 'contact', label: 'Contact Info', defaultValue: 'hello@example.com  ·  +1 555 010 2026  ·  New York' },
-      { key: 'summary', label: 'Summary', defaultValue: 'Detail-focused professional with 5+ years delivering clear, impactful work across digital and print teams.', multiline: true },
-      { key: 'experience', label: 'Experience', defaultValue: 'Senior Designer — Northstar Studio (2023–Present)\n• Led redesign increasing conversion by 24%\n• Built reusable design system across 6 products\n\nDesigner — Brightline Media (2020–2023)\n• Created brand guides, decks, and campaign layouts', multiline: true },
-      { key: 'education', label: 'Education', defaultValue: 'B.A. Graphic Design — State University (2016–2020)' },
-      { key: 'skills', label: 'Skills', defaultValue: 'UI/UX Design · Prototyping · Branding · Typography · Presentations' },
-    ],
-  },
-  {
-    id: 'ig-promo',
-    name: 'Instagram Post',
-    category: 'instagram',
-    width: 1080,
-    height: 1080,
-    defaultAccent: '#DC2626',
-    fields: [
-      { key: 'kicker', label: 'Top Label', defaultValue: 'NEW ANNOUNCEMENT' },
-      { key: 'headline', label: 'Headline', defaultValue: 'Make Every Document Stand Out', multiline: true },
-      { key: 'body', label: 'Caption Text', defaultValue: 'Scan, edit, design, and share crisp PDFs from anywhere.', multiline: true },
-      { key: 'cta', label: 'Call to Action', defaultValue: 'LEARN MORE TODAY' },
-    ],
-  },
-  {
-    id: 'greeting-card',
-    name: 'WhatsApp Greeting Card',
-    category: 'card',
-    width: 1080,
-    height: 1350,
-    defaultAccent: '#BE185D',
-    fields: [
-      { key: 'kicker', label: 'Occasion', defaultValue: 'WARM WISHES' },
-      { key: 'headline', label: 'Greeting', defaultValue: 'Wishing You Joy & Success', multiline: true },
-      { key: 'message', label: 'Message', defaultValue: 'May this special day bring peace, happiness, and wonderful memories to you and your loved ones.', multiline: true },
-      { key: 'from', label: 'From', defaultValue: 'With love, Your Name' },
-    ],
-  },
-  {
-    id: 'business-flyer',
-    name: 'Business Promo Flyer',
-    category: 'flyer',
-    width: 1080,
-    height: 1350,
-    defaultAccent: '#1D4ED8',
-    fields: [
-      { key: 'kicker', label: 'Category', defaultValue: 'SPECIAL OFFER' },
-      { key: 'headline', label: 'Main Offer', defaultValue: 'Grand Opening Workshop', multiline: true },
-      { key: 'body', label: 'Details', defaultValue: 'Join us for hands-on sessions, live Q&A, and exclusive starter kits for all guests.', multiline: true },
-      { key: 'date', label: 'Date / Time', defaultValue: 'FRI 18 MAY · 2:00 PM' },
-      { key: 'contact', label: 'Contact', defaultValue: 'www.example.com · (555) 123-4567' },
-    ],
-  },
-];
-
-const ACCENT_SWATCHES = ['#DC2626', '#B43618', '#16A34A', '#1D4ED8', '#BE185D', '#111827'];
+const ACCENT_SWATCHES = ['#DC2626', '#B43618', '#16A34A', '#1D4ED8', '#7C3AED', '#BE185D', '#EA580C', '#111827'];
 
 function wrapLines(ctx: CanvasRenderingContext2D, text: string, maxW: number): string[] {
   const out: string[] = [];
@@ -148,6 +49,91 @@ function drawRoundedRect(
   ctx.roundRect(x, y, w, h, r);
 }
 
+function drawPattern(
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  H: number,
+  pattern: TemplatePattern,
+  accent: string,
+  isDark: boolean
+) {
+  if (pattern === 'none') return;
+  ctx.save();
+  if (pattern === 'circles') {
+    ctx.fillStyle = accent;
+    ctx.globalAlpha = isDark ? 0.16 : 0.11;
+    ctx.beginPath();
+    ctx.arc(W * 0.88, H * 0.12, W * 0.3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(W * 0.08, H * 0.88, W * 0.28, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = isDark ? '#FFFFFF' : accent;
+    ctx.lineWidth = 3;
+    ctx.globalAlpha = isDark ? 0.12 : 0.14;
+    ctx.beginPath();
+    ctx.arc(W * 0.82, H * 0.18, W * 0.14, 0, Math.PI * 2);
+    ctx.stroke();
+  } else if (pattern === 'diagonals') {
+    ctx.fillStyle = accent;
+    ctx.globalAlpha = isDark ? 0.18 : 0.11;
+    ctx.beginPath();
+    ctx.moveTo(0, H * 0.2);
+    ctx.lineTo(W, H * 0.03);
+    ctx.lineTo(W, H * 0.34);
+    ctx.lineTo(0, H * 0.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.globalAlpha = isDark ? 0.08 : 0.06;
+    ctx.beginPath();
+    ctx.moveTo(0, H * 0.78);
+    ctx.lineTo(W, H * 0.62);
+    ctx.lineTo(W, H * 0.9);
+    ctx.lineTo(0, H);
+    ctx.closePath();
+    ctx.fill();
+  } else if (pattern === 'dots') {
+    ctx.fillStyle = accent;
+    ctx.globalAlpha = isDark ? 0.2 : 0.14;
+    for (let x = 44; x < W; x += 68) {
+      for (let y = 44; y < H; y += 68) {
+        ctx.beginPath();
+        ctx.arc(x, y, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  } else if (pattern === 'grid') {
+    ctx.strokeStyle = isDark ? '#FFFFFF' : '#111827';
+    ctx.globalAlpha = isDark ? 0.06 : 0.05;
+    ctx.lineWidth = 1.5;
+    for (let x = 0; x <= W; x += 90) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, H);
+      ctx.stroke();
+    }
+    for (let y = 0; y <= H; y += 90) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(W, y);
+      ctx.stroke();
+    }
+  } else if (pattern === 'stripes') {
+    ctx.fillStyle = accent;
+    ctx.globalAlpha = isDark ? 0.12 : 0.08;
+    for (let i = -H; i < W + H; i += 110) {
+      ctx.beginPath();
+      ctx.moveTo(i, 0);
+      ctx.lineTo(i + 44, 0);
+      ctx.lineTo(i - H + 44, H);
+      ctx.lineTo(i - H, H);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
 function drawTemplateToCanvas(
   canvas: HTMLCanvasElement,
   tpl: StudioTemplateDef,
@@ -161,20 +147,22 @@ function drawTemplateToCanvas(
   if (!ctx) return;
   const W = tpl.width;
   const H = tpl.height;
+  const st = tpl.style;
 
   ctx.clearRect(0, 0, W, H);
 
-  if (tpl.id === 'research-poster') {
+  // Research Project Board layout
+  if (tpl.layout === 'research-poster') {
     ctx.fillStyle = accent;
     ctx.fillRect(0, 0, W, H);
 
     ctx.fillStyle = '#FFFFFF';
     ctx.textAlign = 'center';
-    ctx.font = '700 68px Georgia, serif';
+    ctx.font = '700 66px Georgia, serif';
     ctx.fillText(values.title || 'Project Title', W / 2, 108, W - 90);
     ctx.font = '400 32px Georgia, serif';
     ctx.fillStyle = 'rgba(255,255,255,0.9)';
-    ctx.fillText(values.subtitle || 'Research Project', W / 2, 160, W - 90);
+    ctx.fillText(values.subtitle || 'Research Project', W / 2, 158, W - 90);
 
     const drawBox = (x: number, y: number, w: number, h: number, label: string, body: string) => {
       ctx.fillStyle = '#FFFFFF';
@@ -198,7 +186,6 @@ function drawTemplateToCanvas(
     drawBox(pad + colW + gap, 200, colW, 430, 'Purpose', values.purpose || '');
     drawBox(pad + (colW + gap) * 2, 200, colW, 430, 'Hypothesis', values.hypothesis || '');
 
-    // Charts & Photos middle box
     const midY = 656;
     const midH = 340;
     ctx.fillStyle = '#FFFFFF';
@@ -235,32 +222,20 @@ function drawTemplateToCanvas(
     return;
   }
 
-  if (tpl.id === 'match-flyer') {
+  // Match Day / Sports Flyer
+  if (tpl.layout === 'match-flyer') {
     const grad = ctx.createLinearGradient(0, 0, 0, H);
-    grad.addColorStop(0, '#F3F4F6');
-    grad.addColorStop(1, '#E5E7EB');
+    grad.addColorStop(0, st.bgStart);
+    grad.addColorStop(1, st.bgEnd);
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, W, H);
+    drawPattern(ctx, W, H, st.pattern, accent, st.isDark);
 
-    // Subtle geometric diagonal accent
-    ctx.save();
-    ctx.fillStyle = accent;
-    ctx.globalAlpha = 0.14;
-    ctx.beginPath();
-    ctx.moveTo(0, H * 0.25);
-    ctx.lineTo(W, H * 0.08);
-    ctx.lineTo(W, H * 0.42);
-    ctx.lineTo(0, H * 0.58);
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
-
-    ctx.fillStyle = '#111827';
+    ctx.fillStyle = st.text;
     ctx.textAlign = 'center';
     ctx.font = '700 36px "Plus Jakarta Sans", sans-serif';
-    ctx.fillText(values.kicker || 'FOOTBALL TOURNAMENT', W / 2, 118, W - 120);
+    ctx.fillText((values.kicker || 'TOURNAMENT').toUpperCase(), W / 2, 118, W - 120);
 
-    // Vertical giant headline behind photo
     ctx.save();
     ctx.translate(W / 2 - 260, H * 0.52);
     ctx.rotate(-Math.PI / 2);
@@ -270,7 +245,6 @@ function drawTemplateToCanvas(
     ctx.fillText((values.headline || 'MATCH DAY').toUpperCase(), 0, 0);
     ctx.restore();
 
-    // Central hero image slot
     if (photo) {
       const boxW = 600;
       const boxH = 740;
@@ -285,7 +259,7 @@ function drawTemplateToCanvas(
       ctx.drawImage(photo, bx + (boxW - dw) / 2, by + (boxH - dh) / 2, dw, dh);
       ctx.restore();
     } else {
-      ctx.fillStyle = '#111827';
+      ctx.fillStyle = st.isDark ? '#09090B' : '#111827';
       drawRoundedRect(ctx, 270, 230, 580, 700, 32);
       ctx.fill();
       ctx.fillStyle = accent;
@@ -300,7 +274,7 @@ function drawTemplateToCanvas(
       ctx.fillText('Upload your team or event photo', 560, 860);
     }
 
-    ctx.fillStyle = '#111827';
+    ctx.fillStyle = st.text;
     ctx.font = '800 44px "Bricolage Grotesque", sans-serif';
     ctx.fillText(values.matchup || 'TEAM A VS TEAM B', W / 2, 1085, W - 100);
 
@@ -311,39 +285,146 @@ function drawTemplateToCanvas(
     ctx.font = '700 32px "Plus Jakarta Sans", sans-serif';
     ctx.fillText(values.date || 'SATURDAY · 4:00 PM', W / 2, 1178, 480);
 
-    ctx.fillStyle = '#374151';
+    ctx.fillStyle = st.muted;
     ctx.font = '600 28px "Plus Jakarta Sans", sans-serif';
     ctx.fillText(values.venue || 'City Arena', W / 2, 1272, W - 100);
     return;
   }
 
-  if (tpl.id === 'modern-resume') {
-    ctx.fillStyle = '#FFFFFF';
+  // Resume: Modern Header, Sidebar, or Minimal
+  if (tpl.category === 'resume') {
+    ctx.fillStyle = st.bgStart;
     ctx.fillRect(0, 0, W, H);
-    ctx.fillStyle = accent;
-    ctx.fillRect(0, 0, W, 240);
 
-    if (photo) {
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(W - 140, 120, 76, 0, Math.PI * 2);
-      ctx.clip();
-      const r = Math.max(152 / photo.width, 152 / photo.height);
-      ctx.drawImage(photo, W - 140 - (photo.width * r) / 2, 120 - (photo.height * r) / 2, photo.width * r, photo.height * r);
-      ctx.restore();
+    if (tpl.layout === 'sidebar-resume') {
+      const sideW = 330;
+      ctx.fillStyle = accent;
+      ctx.fillRect(0, 0, sideW, H);
+
+      if (photo) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(sideW / 2, 150, 86, 0, Math.PI * 2);
+        ctx.clip();
+        const r = Math.max(172 / photo.width, 172 / photo.height);
+        ctx.drawImage(photo, sideW / 2 - (photo.width * r) / 2, 150 - (photo.height * r) / 2, photo.width * r, photo.height * r);
+        ctx.restore();
+      } else {
+        ctx.fillStyle = 'rgba(255,255,255,0.18)';
+        ctx.beginPath();
+        ctx.arc(sideW / 2, 150, 82, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.textAlign = 'center';
+        ctx.font = '700 44px "Bricolage Grotesque", sans-serif';
+        const initials = (values.name || 'JT').split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
+        ctx.fillText(initials, sideW / 2, 166);
+      }
+
+      ctx.textAlign = 'left';
+      let sy = 290;
+      const drawSideBlock = (label: string, text: string) => {
+        ctx.fillStyle = 'rgba(255,255,255,0.95)';
+        ctx.font = '700 22px "Plus Jakarta Sans", sans-serif';
+        ctx.fillText(label.toUpperCase(), 34, sy);
+        sy += 12;
+        ctx.fillStyle = 'rgba(255,255,255,0.35)';
+        ctx.fillRect(34, sy, sideW - 68, 2);
+        sy += 30;
+        ctx.fillStyle = 'rgba(255,255,255,0.88)';
+        ctx.font = '400 20px "Plus Jakarta Sans", sans-serif';
+        wrapLines(ctx, text, sideW - 68).forEach((ln) => {
+          if (sy < H - 60) {
+            ctx.fillText(ln, 34, sy);
+            sy += 30;
+          }
+        });
+        sy += 34;
+      };
+      drawSideBlock('Contact', (values.contact || '').replace(/·/g, '\n'));
+      drawSideBlock('Skills', (values.skills || '').replace(/·/g, '\n'));
+      drawSideBlock('Education', values.education || '');
+
+      ctx.fillStyle = '#111827';
+      ctx.font = '800 56px "Bricolage Grotesque", sans-serif';
+      ctx.fillText(values.name || 'Full Name', sideW + 52, 118, W - sideW - 96);
+      ctx.fillStyle = accent;
+      ctx.font = '600 28px "Plus Jakarta Sans", sans-serif';
+      ctx.fillText(values.role || 'Job Title', sideW + 52, 166, W - sideW - 96);
+
+      let y = 246;
+      const drawMainBlock = (label: string, text: string) => {
+        ctx.fillStyle = accent;
+        ctx.font = '700 24px "Plus Jakarta Sans", sans-serif';
+        ctx.fillText(label.toUpperCase(), sideW + 52, y);
+        y += 14;
+        ctx.fillStyle = '#E5E7EB';
+        ctx.fillRect(sideW + 52, y, W - sideW - 96, 3);
+        y += 38;
+        ctx.fillStyle = '#374151';
+        ctx.font = '400 24px "Plus Jakarta Sans", sans-serif';
+        wrapLines(ctx, text, W - sideW - 96).forEach((ln) => {
+          if (y < H - 60) {
+            ctx.fillText(ln, sideW + 52, y);
+            y += 38;
+          }
+        });
+        y += 40;
+      };
+      drawMainBlock('Profile Summary', values.summary || '');
+      drawMainBlock('Work Experience', values.experience || '');
+      return;
     }
 
-    ctx.fillStyle = '#FFFFFF';
-    ctx.textAlign = 'left';
-    ctx.font = '700 62px "Bricolage Grotesque", sans-serif';
-    ctx.fillText(values.name || 'Full Name', 72, 105, W - 260);
-    ctx.font = '500 30px "Plus Jakarta Sans", sans-serif';
-    ctx.fillStyle = 'rgba(255,255,255,0.92)';
-    ctx.fillText(values.role || 'Role Title', 72, 156, W - 260);
-    ctx.font = '400 22px "Plus Jakarta Sans", sans-serif';
-    ctx.fillText(values.contact || '', 72, 204, W - 144);
+    if (tpl.layout === 'minimal-resume') {
+      ctx.fillStyle = accent;
+      ctx.fillRect(0, 0, W, 18);
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#111827';
+      ctx.font = '800 66px Georgia, serif';
+      ctx.fillText(values.name || 'Full Name', 76, 128, W - 260);
+      ctx.fillStyle = accent;
+      ctx.font = '600 28px "Plus Jakarta Sans", sans-serif';
+      ctx.fillText(values.role || 'Job Title', 76, 178, W - 260);
+      ctx.fillStyle = '#6B7280';
+      ctx.font = '400 22px "Plus Jakarta Sans", sans-serif';
+      ctx.fillText(values.contact || '', 76, 224, W - 152);
+      ctx.fillStyle = '#111827';
+      ctx.fillRect(76, 256, W - 152, 4);
 
-    let y = 320;
+      if (photo) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(W - 144, 140, 68, 0, Math.PI * 2);
+        ctx.clip();
+        const r = Math.max(136 / photo.width, 136 / photo.height);
+        ctx.drawImage(photo, W - 144 - (photo.width * r) / 2, 140 - (photo.height * r) / 2, photo.width * r, photo.height * r);
+        ctx.restore();
+      }
+    } else {
+      ctx.fillStyle = accent;
+      ctx.fillRect(0, 0, W, 240);
+      if (photo) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(W - 140, 120, 76, 0, Math.PI * 2);
+        ctx.clip();
+        const r = Math.max(152 / photo.width, 152 / photo.height);
+        ctx.drawImage(photo, W - 140 - (photo.width * r) / 2, 120 - (photo.height * r) / 2, photo.width * r, photo.height * r);
+        ctx.restore();
+      }
+      ctx.fillStyle = '#FFFFFF';
+      ctx.textAlign = 'left';
+      ctx.font = '700 62px "Bricolage Grotesque", sans-serif';
+      ctx.fillText(values.name || 'Full Name', 72, 105, W - 260);
+      ctx.font = '500 30px "Plus Jakarta Sans", sans-serif';
+      ctx.fillStyle = 'rgba(255,255,255,0.92)';
+      ctx.fillText(values.role || 'Role Title', 72, 156, W - 260);
+      ctx.font = '400 22px "Plus Jakarta Sans", sans-serif';
+      ctx.fillText(values.contact || '', 72, 204, W - 144);
+    }
+
+    let y = 324;
     const drawSection = (label: string, text: string) => {
       ctx.fillStyle = accent;
       ctx.font = '700 26px "Plus Jakarta Sans", sans-serif';
@@ -362,7 +443,6 @@ function drawTemplateToCanvas(
       });
       y += 34;
     };
-
     drawSection('Profile Summary', values.summary || '');
     drawSection('Experience', values.experience || '');
     drawSection('Education', values.education || '');
@@ -370,80 +450,188 @@ function drawTemplateToCanvas(
     return;
   }
 
-  // Instagram, Greeting Card, Business Flyer — clean bold editorial layout
-  ctx.fillStyle = tpl.id === 'greeting-card' ? '#FFF5F7' : '#0F172A';
-  ctx.fillRect(0, 0, W, H);
-
-  if (photo) {
-    ctx.save();
-    ctx.globalAlpha = tpl.id === 'greeting-card' ? 0.25 : 0.42;
-    const r = Math.max(W / photo.width, H / photo.height);
-    ctx.drawImage(photo, (W - photo.width * r) / 2, (H - photo.height * r) / 2, photo.width * r, photo.height * r);
-    ctx.restore();
-  }
-
-  const grad = ctx.createLinearGradient(0, 0, 0, H);
-  if (tpl.id === 'greeting-card') {
-    grad.addColorStop(0, 'rgba(255,245,247,0.85)');
-    grad.addColorStop(1, 'rgba(255,230,238,0.96)');
-  } else {
-    grad.addColorStop(0, 'rgba(15,23,42,0.55)');
-    grad.addColorStop(1, 'rgba(15,23,42,0.92)');
-  }
+  // All Posters, Flyers, Instagram Posts, and Cards — rich gradient + pattern + layout
+  const grad = ctx.createLinearGradient(0, 0, W * 0.3, H);
+  grad.addColorStop(0, st.bgStart);
+  grad.addColorStop(1, st.bgEnd);
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, W, H);
 
-  // Decorative top bar & frame
-  ctx.fillStyle = accent;
-  ctx.fillRect(0, 0, W, 20);
-  if (tpl.id === 'greeting-card') {
-    ctx.strokeStyle = accent;
-    ctx.lineWidth = 5;
-    drawRoundedRect(ctx, 56, 68, W - 112, H - 136, 36);
-    ctx.stroke();
+  drawPattern(ctx, W, H, st.pattern, accent, st.isDark);
+
+  if (photo) {
+    ctx.save();
+    ctx.globalAlpha = st.isDark ? 0.38 : 0.24;
+    const r = Math.max(W / photo.width, H / photo.height);
+    ctx.drawImage(photo, (W - photo.width * r) / 2, (H - photo.height * r) / 2, photo.width * r, photo.height * r);
+    ctx.restore();
+    const scrim = ctx.createLinearGradient(0, 0, 0, H);
+    scrim.addColorStop(0, st.isDark ? 'rgba(9,13,22,0.52)' : 'rgba(255,255,255,0.68)');
+    scrim.addColorStop(1, st.isDark ? 'rgba(9,13,22,0.88)' : 'rgba(255,255,255,0.92)');
+    ctx.fillStyle = scrim;
+    ctx.fillRect(0, 0, W, H);
   }
 
-  const textCol = tpl.id === 'greeting-card' ? '#111827' : '#FFFFFF';
-  const mutedCol = tpl.id === 'greeting-card' ? '#4B5563' : '#CBD5E1';
+  const kicker = (values.kicker || '').toUpperCase();
+  const headline = values.headline || tpl.name;
+  const body = values.body || values.message || '';
+  const footerText = values.cta || values.date || values.from || '';
+
+  if (tpl.layout === 'frame-card') {
+    ctx.fillStyle = accent;
+    ctx.fillRect(0, 0, W, 18);
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 5;
+    drawRoundedRect(ctx, 56, 70, W - 112, H - 140, 36);
+    ctx.stroke();
+    ctx.strokeStyle = accent;
+    ctx.globalAlpha = 0.28;
+    ctx.lineWidth = 2;
+    drawRoundedRect(ctx, 76, 90, W - 152, H - 180, 26);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  } else if (tpl.layout === 'split-poster') {
+    ctx.fillStyle = accent;
+    ctx.fillRect(0, 0, W, H * 0.14);
+    ctx.fillStyle = accent;
+    ctx.fillRect(0, H - 24, W, 24);
+  } else {
+    ctx.fillStyle = accent;
+    ctx.fillRect(0, 0, W, 20);
+  }
+
+  if (tpl.layout === 'bold-poster' || tpl.layout === 'editorial-poster') {
+    ctx.textAlign = 'left';
+    const px = 88;
+    const maxW = W - 176;
+
+    // Kicker pill
+    if (kicker) {
+      ctx.font = '800 24px "Plus Jakarta Sans", sans-serif';
+      const kw = Math.min(maxW, ctx.measureText(kicker).width + 52);
+      ctx.fillStyle = accent;
+      drawRoundedRect(ctx, px, H * 0.14, kw, 52, 26);
+      ctx.fill();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillText(kicker, px + 26, H * 0.14 + 34, kw - 40);
+    }
+
+    ctx.fillStyle = st.text;
+    ctx.font = tpl.layout === 'editorial-poster' ? '700 84px Georgia, serif' : '900 96px "Bricolage Grotesque", sans-serif';
+    let hy = H * 0.3;
+    const hStep = tpl.layout === 'editorial-poster' ? 98 : 108;
+    wrapLines(ctx, headline, maxW).slice(0, 4).forEach((ln) => {
+      ctx.fillText(ln, px, hy, maxW);
+      hy += hStep;
+    });
+
+    // Accent divider
+    ctx.fillStyle = accent;
+    ctx.fillRect(px, hy - 14, 130, 10);
+
+    ctx.fillStyle = st.muted;
+    ctx.font = '400 34px "Plus Jakarta Sans", sans-serif';
+    let by = hy + 54;
+    wrapLines(ctx, body, maxW).slice(0, 5).forEach((ln) => {
+      ctx.fillText(ln, px, by, maxW);
+      by += 50;
+    });
+
+    if (footerText) {
+      ctx.fillStyle = accent;
+      drawRoundedRect(ctx, px, H - 220, Math.min(maxW, 560), 82, 18);
+      ctx.fill();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = '800 30px "Plus Jakarta Sans", sans-serif';
+      ctx.fillText(footerText, px + 34, H - 168, 490);
+    }
+    if (values.contact) {
+      ctx.fillStyle = st.muted;
+      ctx.font = '500 26px "Plus Jakarta Sans", sans-serif';
+      ctx.fillText(values.contact, px, H - 90, maxW);
+    }
+    return;
+  }
+
+  if (tpl.layout === 'quote-social') {
+    ctx.textAlign = 'center';
+    ctx.fillStyle = accent;
+    ctx.font = '900 180px Georgia, serif';
+    ctx.fillText('“', W / 2, H * 0.24);
+    ctx.font = '800 26px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText(kicker, W / 2, H * 0.3, W - 160);
+
+    ctx.fillStyle = st.text;
+    ctx.font = '700 66px Georgia, serif';
+    let hy = H * 0.42;
+    wrapLines(ctx, headline, W - 180).slice(0, 4).forEach((ln) => {
+      ctx.fillText(ln, W / 2, hy, W - 160);
+      hy += 82;
+    });
+
+    ctx.fillStyle = accent;
+    ctx.fillRect(W / 2 - 60, hy + 10, 120, 6);
+
+    ctx.fillStyle = st.muted;
+    ctx.font = '500 32px "Plus Jakarta Sans", sans-serif';
+    let by = hy + 68;
+    wrapLines(ctx, body, W - 200).slice(0, 3).forEach((ln) => {
+      ctx.fillText(ln, W / 2, by, W - 180);
+      by += 46;
+    });
+
+    if (footerText) {
+      ctx.fillStyle = accent;
+      ctx.font = '700 26px "Plus Jakarta Sans", sans-serif';
+      ctx.fillText(footerText.toUpperCase(), W / 2, H - 105, W - 160);
+    }
+    return;
+  }
+
+  // Centered layouts: center-social, promo-flyer, frame-card, minimal-card, split-poster
   ctx.textAlign = 'center';
+  if (tpl.layout === 'split-poster') {
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = '800 30px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText(kicker, W / 2, H * 0.088, W - 140);
+  } else {
+    ctx.fillStyle = accent;
+    ctx.font = '800 30px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText(kicker, W / 2, H * 0.22, W - 160);
+  }
 
-  ctx.fillStyle = accent;
-  ctx.font = '800 30px "Plus Jakarta Sans", sans-serif';
-  ctx.fillText((values.kicker || '').toUpperCase(), W / 2, tpl.height * 0.24, W - 160);
-
-  ctx.fillStyle = textCol;
-  ctx.font = '800 78px "Bricolage Grotesque", sans-serif';
-  let hy = tpl.height * 0.37;
-  wrapLines(ctx, values.headline || '', W - 160).slice(0, 3).forEach((ln) => {
+  ctx.fillStyle = st.text;
+  ctx.font = tpl.layout === 'frame-card' ? '700 76px Georgia, serif' : '800 78px "Bricolage Grotesque", sans-serif';
+  let hy = tpl.layout === 'split-poster' ? H * 0.34 : H * 0.36;
+  wrapLines(ctx, headline, W - 160).slice(0, 3).forEach((ln) => {
     ctx.fillText(ln, W / 2, hy, W - 140);
     hy += 92;
   });
 
-  ctx.fillStyle = mutedCol;
+  ctx.fillStyle = st.muted;
   ctx.font = '400 34px "Plus Jakarta Sans", sans-serif';
-  let by = hy + 36;
-  wrapLines(ctx, values.body || values.message || '', W - 190).slice(0, 5).forEach((ln) => {
+  let by = hy + 38;
+  wrapLines(ctx, body, W - 190).slice(0, 5).forEach((ln) => {
     ctx.fillText(ln, W / 2, by, W - 180);
     by += 50;
   });
 
-  const footerText = values.cta || values.date || values.from || '';
   if (footerText) {
-    if (tpl.id === 'greeting-card') {
+    if (tpl.layout === 'frame-card' || tpl.layout === 'minimal-card') {
       ctx.fillStyle = accent;
       ctx.font = '700 34px Georgia, serif';
       ctx.fillText(footerText, W / 2, H - 150, W - 180);
     } else {
       ctx.fillStyle = accent;
-      drawRoundedRect(ctx, W / 2 - 260, H - 220, 520, 82, 41);
+      drawRoundedRect(ctx, W / 2 - 270, H - 220, 540, 82, 41);
       ctx.fill();
       ctx.fillStyle = '#FFFFFF';
-      ctx.font = '700 32px "Plus Jakarta Sans", sans-serif';
-      ctx.fillText(footerText, W / 2, H - 168, 480);
+      ctx.font = '700 30px "Plus Jakarta Sans", sans-serif';
+      ctx.fillText(footerText, W / 2, H - 168, 500);
     }
   }
   if (values.contact) {
-    ctx.fillStyle = mutedCol;
+    ctx.fillStyle = st.muted;
     ctx.font = '500 26px "Plus Jakarta Sans", sans-serif';
     ctx.fillText(values.contact, W / 2, H - 90, W - 140);
   }
@@ -565,7 +753,6 @@ export function TemplateStudioModal({
         </header>
 
         <div className="flex-1 overflow-y-auto grid grid-cols-1 lg:grid-cols-12">
-          {/* Live Canvas Preview */}
           <div className="lg:col-span-7 bg-[#F3F4F6] dark:bg-[#0D1017] p-4 sm:p-6 flex items-center justify-center">
             <canvas
               ref={canvasRef}
@@ -573,11 +760,10 @@ export function TemplateStudioModal({
             />
           </div>
 
-          {/* Editor Fields */}
           <div className="lg:col-span-5 p-4 sm:p-5 space-y-4 border-t lg:border-t-0 lg:border-l border-[#E5E7EB] dark:border-[#262B36]">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-semibold text-[#4B5563] dark:text-[#9CA3AF]">Color theme</span>
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
                 {ACCENT_SWATCHES.map((col) => (
                   <button
                     key={col}

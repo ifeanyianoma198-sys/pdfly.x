@@ -22,11 +22,10 @@
     <script>
       (function () {
         try {
-          if (localStorage.getItem('pdfly-theme') === 'dark') {
-            document.documentElement.classList.add('dark');
-          } else {
-            document.documentElement.classList.remove('dark');
-          }
+          var mode = localStorage.getItem('pdfly-theme') || 'system';
+          var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+          var shouldDark = mode === 'dark' || (mode === 'system' && prefersDark);
+          document.documentElement.classList.toggle('dark', shouldDark);
         } catch (e) {}
       })();
     </script>

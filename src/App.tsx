@@ -20,6 +20,7 @@ import {
   X,
   Search,
   Upload,
+  User as UserIcon,
 } from 'lucide-react';
 import type { NavSection, PdfDocumentRecord, PdfFolder, ToastMessage, ToolId } from './types/pdf';
 import {
@@ -71,6 +72,7 @@ import { PdfLogo } from './components/PdfLogo';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { LanguageSelectScreen } from './components/LanguageSelectScreen';
 import { WelcomeAuthScreen } from './components/WelcomeAuthScreen';
+import { ProfileModal, type ThemeMode } from './components/ProfileModal';
 import {
   IMPORT_ACCEPT_ATTRIBUTE,
   extractFilesFromDataTransfer,
@@ -90,9 +92,19 @@ const NAV_ITEMS: Array<{ id: NavSection; icon: typeof Home }> = [
 
 export default function App() {
   const [section, setSection] = useState<NavSection>('home');
+  const [themeMode, setThemeMode] = useState<ThemeMode>(() => {
+    try {
+      const saved = localStorage.getItem('pdfly-theme');
+      if (saved === 'light' || saved === 'dark' || saved === 'system') return saved;
+    } catch {
+      // ignore
+    }
+    return 'system';
+  });
   const [darkMode, setDarkMode] = useState(() =>
     document.documentElement.classList.contains('dark')
   );
+  const [profileOpen, setProfileOpen] = useState(false);
   const [documents, setDocuments] = useState<PdfDocumentRecord[]>([]);
   const [folders, setFolders] = useState<PdfFolder[]>([]);
   const [storageUsed, setStorageUsed] = useState(0);
@@ -135,6 +147,24 @@ export default function App() {
   useEffect(() => {
     applyDocumentLanguage(language);
   }, [language]);
+
+  // Keep app theme synced with phone/OS dark or light mode when set to 'system'
+  useEffect(() => {
+    const mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+    const apply = () => {
+      const shouldDark = themeMode === 'dark' || (themeMode === 'system' && Boolean(mq?.matches));
+      setDarkMode(shouldDark);
+      document.documentElement.classList.toggle('dark', shouldDark);
+    };
+    apply();
+    if (!mq) return;
+    if (mq.addEventListener) {
+      mq.addEventListener('change', apply);
+      return () => mq.removeEventListener('change', apply);
+    }
+    mq.addListener(apply);
+    return () => mq.removeListener(apply);
+  }, [themeMode]);
 
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [importProgress, setImportProgress] = useState<{ done: number; total: number; current: string } | null>(null);
@@ -300,18 +330,25 @@ export default function App() {
     return unsub;
   }, []);
 
+  const setAppThemeMode = useCallback(
+    (mode: ThemeMode) => {
+      setThemeMode(mode);
+      try {
+        localStorage.setItem('pdfly-theme', mode);
+      } catch {
+        // ignore storage errors
+      }
+      if (user && user.emailVerified) {
+        const prefersDark = Boolean(window.matchMedia?.('(prefers-color-scheme: dark)').matches);
+        const isDark = mode === 'dark' || (mode === 'system' && prefersDark);
+        syncUserProfile(user, isDark ? 'dark' : 'light').catch(() => {});
+      }
+    },
+    [user]
+  );
+
   const toggleTheme = () => {
-    const next = !darkMode;
-    setDarkMode(next);
-    document.documentElement.classList.toggle('dark', next);
-    try {
-      localStorage.setItem('pdfly-theme', next ? 'dark' : 'light');
-    } catch {
-      // ignore storage errors
-    }
-    if (user && user.emailVerified) {
-      syncUserProfile(user, next ? 'dark' : 'light').catch(() => {});
-    }
+    setAppThemeMode(darkMode ? 'light' : 'dark');
   };
 
   const handleManualSync = async () => {
@@ -538,6 +575,45 @@ export default function App() {
         relativePath: (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name,
       }))
     );
+  };
+
+  const handleConnectDirectory = async () => {
+    const win = window as unknown as {
+      showDirectoryPicker?: () => Promise<FileSystemDirectoryHandle>;
+    };
+    if (!win.showDirectoryPicker) {
+      folderInputRef.current?.click();
+      return;
+    }
+    try {
+      const dirHandle = await win.showDirectoryPicker();
+      const entries: ImportEntry[] = [];
+      const walk = async (handle: FileSystemDirectoryHandle, prefix: string) => {
+        const iter = (handle as unknown as {
+          values: () => AsyncIterable<FileSystemFileHandle | FileSystemDirectoryHandle>;
+        }).values();
+        for await (const entry of iter) {
+          if (entry.kind === 'file') {
+            const file = await entry.getFile();
+            const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+            if (isSupportedDocumentFile(file, rel)) {
+              entries.push({ file, relativePath: rel });
+            }
+          } else if (entry.kind === 'directory' && entries.length < 300) {
+            await walk(entry, prefix ? `${prefix}/${entry.name}` : entry.name);
+          }
+        }
+      };
+      await walk(dirHandle, dirHandle.name);
+      if (!entries.length) {
+        notify('info', `No supported documents found inside "${dirHandle.name}".`);
+        return;
+      }
+      await processImportedEntries(entries);
+    } catch (err) {
+      if ((err as { name?: string })?.name === 'AbortError') return;
+      notify('error', err instanceof Error ? err.message : 'Could not access the selected folder.');
+    }
   };
 
   const openDocumentInReader = async (doc: PdfDocumentRecord) => {
@@ -821,17 +897,23 @@ export default function App() {
 
             {user ? (
               <div className="px-3 py-2.5 rounded-lg bg-[#F8F9FB] dark:bg-[#0F1115] border border-[#E4E7EC] dark:border-[#252C3B] space-y-2">
-                <div className="flex items-center gap-2 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => setProfileOpen(true)}
+                  className="w-full flex items-center gap-2 min-w-0 text-left hover:opacity-85 transition-opacity"
+                >
                   {user.photoURL ? (
-                    <img src={user.photoURL} alt="" className="w-6 h-6 rounded-full shrink-0" referrerPolicy="no-referrer" />
+                    <img src={user.photoURL} alt="" className="w-7 h-7 rounded-full shrink-0 object-cover" referrerPolicy="no-referrer" />
                   ) : (
                     <Cloud className="w-4 h-4 text-[#DC2626] shrink-0" />
                   )}
                   <div className="min-w-0 flex-1">
                     <div className="text-xs font-medium truncate">{user.displayName || t.account}</div>
-                    <div className="text-[10px] text-[#5B6472] dark:text-[#94A3B8] truncate">{t.cloudSyncActive}</div>
+                    <div className="text-[10px] text-[#5B6472] dark:text-[#94A3B8] truncate">
+                      {user.email || t.cloudSyncActive}
+                    </div>
                   </div>
-                </div>
+                </button>
                 <div className="flex items-center gap-1.5">
                   <button
                     onClick={handleManualSync}
@@ -852,11 +934,11 @@ export default function App() {
               </div>
             ) : (
               <button
-                onClick={handleSignIn}
+                onClick={() => setProfileOpen(true)}
                 className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium text-[#5B6472] dark:text-[#94A3B8] hover:bg-[#F1F3F6] dark:hover:bg-[#191F2C] border border-[#E4E7EC] dark:border-[#252C3B] transition-colors"
               >
-                <CloudOff className="w-4 h-4 shrink-0" />
-                {t.signInCloudSync}
+                <UserIcon className="w-4 h-4 shrink-0" />
+                Profile & Account
               </button>
             )}
           </div>
@@ -894,14 +976,21 @@ export default function App() {
                 {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
               </button>
               <button
-                onClick={user ? handleManualSync : handleSignIn}
-                aria-label={user ? t.sync : t.signInButton}
+                onClick={() => setProfileOpen(true)}
+                aria-label="Profile and Account"
                 className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-[#5B6472] dark:text-[#94A3B8]"
               >
-                {user ? (
+                {user?.photoURL ? (
+                  <img
+                    src={user.photoURL}
+                    alt={user.displayName || 'Profile'}
+                    referrerPolicy="no-referrer"
+                    className="w-7 h-7 rounded-full object-cover border border-[#DC2626]/40"
+                  />
+                ) : user ? (
                   <Cloud className={`w-4 h-4 text-[#DC2626] ${syncing ? 'animate-pulse' : ''}`} />
                 ) : (
-                  <CloudOff className="w-4 h-4" />
+                  <UserIcon className="w-4 h-4" />
                 )}
               </button>
             </div>
@@ -1173,6 +1262,32 @@ export default function App() {
             onNotify={notify}
           />
         )}
+
+        {/* Profile, Account Information, Storage Access & Theme Settings */}
+        <ProfileModal
+          open={profileOpen}
+          onClose={() => setProfileOpen(false)}
+          user={user}
+          themeMode={themeMode}
+          onChangeThemeMode={setAppThemeMode}
+          documentCount={documents.filter((d) => !d.trashed).length}
+          starredCount={documents.filter((d) => !d.trashed && d.starred).length}
+          folderCount={folders.length}
+          storageUsed={storageUsed}
+          storageQuota={storageQuota}
+          syncing={syncing}
+          onSyncNow={handleManualSync}
+          onSignIn={handleSignIn}
+          onSignOut={handleSignOut}
+          onOpenLanguage={() => {
+            setLanguageReturnTo('app');
+            setShowLanguageScreen(true);
+          }}
+          onImportFiles={() => importInputRef.current?.click()}
+          onImportFolder={() => folderInputRef.current?.click()}
+          onConnectDirectory={handleConnectDirectory}
+          onNotify={notify}
+        />
 
         {/* Toast Notifications */}
         <div className="fixed bottom-20 lg:bottom-5 right-4 z-[60] flex flex-col gap-2 w-[min(22rem,calc(100vw-2rem))] pointer-events-none no-print">

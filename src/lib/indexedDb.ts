@@ -151,6 +151,29 @@ export async function estimateStorageUsage(docs: PdfDocumentRecord[]): Promise<{
   return { usedBytes: localSum, quotaBytes: 500 * 1024 * 1024 };
 }
 
+export async function isStoragePersisted(): Promise<boolean> {
+  try {
+    if (navigator.storage && navigator.storage.persisted) {
+      return await navigator.storage.persisted();
+    }
+  } catch {
+    // ignore
+  }
+  return false;
+}
+
+export async function requestPersistentStorage(): Promise<{ granted: boolean; supported: boolean }> {
+  try {
+    if (navigator.storage && navigator.storage.persist) {
+      const granted = await navigator.storage.persist();
+      return { granted, supported: true };
+    }
+  } catch {
+    // ignore
+  }
+  return { granted: false, supported: false };
+}
+
 export function formatBytes(bytes: number): string {
   if (!bytes || bytes <= 0) return '0 B';
   if (bytes < 1024) return `${bytes} B`;

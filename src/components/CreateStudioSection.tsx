@@ -33,123 +33,296 @@ interface CreateStudioSectionProps {
   onNotify: (type: 'success' | 'error' | 'info', msg: string) => void;
 }
 
-const TEMPLATE_TABS: Array<{ id: 'all' | TemplateCategory; label: string }> = [
-  { id: 'all', label: 'All' },
-  { id: 'flyer', label: 'Flyer' },
-  { id: 'resume', label: 'Resume' },
-  { id: 'instagram', label: 'Instagram post' },
-  { id: 'card', label: 'Card' },
-  { id: 'academic', label: 'Poster' },
+const TEMPLATE_TABS: Array<{ id: 'all' | TemplateCategory }> = [
+  { id: 'all' },
+  { id: 'flyer' },
+  { id: 'resume' },
+  { id: 'instagram' },
+  { id: 'card' },
+  { id: 'academic' },
 ];
 
 function TemplateMiniPreview({ tpl }: { tpl: StudioTemplateDef }) {
-  if (tpl.id === 'match-flyer') {
+  const st = tpl.style;
+  const kicker = tpl.fields.find((f) => f.key === 'kicker' || f.key === 'subtitle' || f.key === 'role')?.defaultValue || '';
+  const headline = tpl.fields.find((f) => f.key === 'headline' || f.key === 'title' || f.key === 'name')?.defaultValue || tpl.name;
+  const footer = tpl.fields.find((f) => f.key === 'cta' || f.key === 'date' || f.key === 'from')?.defaultValue || '';
+
+  if (tpl.layout === 'research-poster') {
     return (
-      <div className="w-full h-full bg-[#ECEFF1] relative overflow-hidden p-3 flex flex-col justify-between">
-        <div className="text-[8px] font-extrabold tracking-wide text-[#111827] text-center">
-          FOOTBALL TOURNAMENT
+      <div
+        className="w-full h-full p-2.5 flex flex-col gap-1.5"
+        style={{ background: `linear-gradient(160deg, ${st.bgStart}, ${st.bgEnd})` }}
+      >
+        <div className="text-center leading-tight">
+          <div className="text-[9px] font-bold font-serif text-white truncate">{headline}</div>
+          <div className="text-[5.5px] text-white/85 truncate">{kicker}</div>
+        </div>
+        <div className="grid grid-cols-3 gap-1 flex-1">
+          <div className="bg-white rounded p-1 text-[4.5px] font-semibold text-[#111827]">Background</div>
+          <div className="bg-white rounded p-1 text-[4.5px] font-semibold text-[#111827]">Purpose</div>
+          <div className="bg-white rounded p-1 text-[4.5px] font-semibold text-[#111827]">Hypothesis</div>
+        </div>
+        <div className="bg-white rounded p-1 h-9 text-[4.5px] font-semibold text-[#111827]">Charts & Photos</div>
+        <div className="grid grid-cols-2 gap-1 h-7">
+          <div className="bg-white rounded p-1 text-[4.5px] font-semibold text-[#111827]">Result</div>
+          <div className="bg-white rounded p-1 text-[4.5px] font-semibold text-[#111827]">Conclusion</div>
+        </div>
+      </div>
+    );
+  }
+
+  if (tpl.layout === 'match-flyer') {
+    return (
+      <div
+        className="w-full h-full relative overflow-hidden p-2.5 flex flex-col justify-between"
+        style={{ background: `linear-gradient(180deg, ${st.bgStart}, ${st.bgEnd})` }}
+      >
+        <div className="text-[6.5px] font-extrabold tracking-wide text-center truncate" style={{ color: st.text }}>
+          {kicker}
         </div>
         <div className="relative flex-1 flex items-center justify-center my-1">
-          <span className="absolute -left-2 text-[22px] font-black text-[#16A34A] -rotate-90 tracking-tight leading-none select-none">
-            MATCH
+          <span
+            className="absolute -left-3 text-[18px] font-black -rotate-90 tracking-tight leading-none select-none"
+            style={{ color: st.accent }}
+          >
+            {headline.split(' ')[0]}
           </span>
-          <div className="w-16 h-24 rounded-lg bg-[#111827] flex items-center justify-center ml-4 shadow-md">
-            <div className="w-8 h-8 rounded-full bg-[#16A34A] text-white text-[9px] font-black flex items-center justify-center">
+          <div className="w-12 h-20 rounded-lg bg-[#111827] flex items-center justify-center ml-3 shadow-md">
+            <div
+              className="w-7 h-7 rounded-full text-white text-[8px] font-black flex items-center justify-center"
+              style={{ backgroundColor: st.accent }}
+            >
               VS
             </div>
           </div>
         </div>
-        <div className="space-y-1 text-center">
-          <div className="text-[7px] font-bold text-[#111827]">TEAM WARRIORS VS EMPEROR</div>
-          <div className="mx-auto w-20 py-0.5 rounded-full bg-[#16A34A] text-white text-[6px] font-bold">
-            SAT · 4:00 PM
+        <div
+          className="mx-auto px-2 py-0.5 rounded-full text-white text-[5.5px] font-bold truncate max-w-full"
+          style={{ backgroundColor: st.accent }}
+        >
+          {footer || 'MATCH DAY'}
+        </div>
+      </div>
+    );
+  }
+
+  if (tpl.layout === 'sidebar-resume') {
+    return (
+      <div className="w-full h-full bg-white flex overflow-hidden">
+        <div className="w-[34%] h-full p-2 flex flex-col items-center gap-1.5" style={{ backgroundColor: st.accent }}>
+          <div className="w-7 h-7 rounded-full bg-white/25" />
+          <div className="w-full h-0.5 bg-white/40 rounded mt-1" />
+          <div className="w-4/5 h-0.5 bg-white/30 rounded" />
+          <div className="w-full h-0.5 bg-white/30 rounded mt-1" />
+          <div className="w-3/4 h-0.5 bg-white/30 rounded" />
+        </div>
+        <div className="flex-1 p-2 space-y-2">
+          <div>
+            <div className="text-[7px] font-extrabold text-[#111827] truncate">{headline}</div>
+            <div className="text-[5px] font-semibold truncate" style={{ color: st.accent }}>{kicker}</div>
           </div>
-        </div>
-      </div>
-    );
-  }
-  if (tpl.id === 'research-poster') {
-    return (
-      <div className="w-full h-full bg-[#B43618] p-2.5 flex flex-col gap-1.5">
-        <div className="text-center leading-tight">
-          <div className="text-[11px] font-bold font-serif text-white">Project Title</div>
-          <div className="text-[6px] text-white/85">Research Project</div>
-        </div>
-        <div className="grid grid-cols-3 gap-1 flex-1">
-          <div className="bg-white rounded p-1 text-[5px] font-semibold text-[#111827]">Background</div>
-          <div className="bg-white rounded p-1 text-[5px] font-semibold text-[#111827]">Purpose</div>
-          <div className="bg-white rounded p-1 text-[5px] font-semibold text-[#111827]">Hypothesis</div>
-        </div>
-        <div className="bg-white rounded p-1.5 h-11 text-[5px] font-semibold text-[#111827]">
-          Charts & Photos
-        </div>
-        <div className="grid grid-cols-2 gap-1 h-9">
-          <div className="bg-white rounded p-1 text-[5px] font-semibold text-[#111827]">Result</div>
-          <div className="bg-white rounded p-1 text-[5px] font-semibold text-[#111827]">Conclusion</div>
-        </div>
-      </div>
-    );
-  }
-  if (tpl.id === 'modern-resume') {
-    return (
-      <div className="w-full h-full bg-white flex flex-col overflow-hidden">
-        <div className="bg-[#DC2626] p-2.5 text-white">
-          <div className="text-[10px] font-bold leading-tight">Jordan Taylor</div>
-          <div className="text-[6px] opacity-90">Product Designer</div>
-        </div>
-        <div className="p-2.5 space-y-2 flex-1">
           <div className="space-y-1">
-            <div className="h-1 w-10 bg-[#DC2626]/70 rounded" />
+            <div className="h-1 w-8 rounded" style={{ backgroundColor: st.accent, opacity: 0.7 }} />
             <div className="h-1 w-full bg-gray-200 rounded" />
             <div className="h-1 w-4/5 bg-gray-200 rounded" />
           </div>
           <div className="space-y-1">
-            <div className="h-1 w-12 bg-[#DC2626]/70 rounded" />
+            <div className="h-1 w-10 rounded" style={{ backgroundColor: st.accent, opacity: 0.7 }} />
             <div className="h-1 w-full bg-gray-200 rounded" />
             <div className="h-1 w-5/6 bg-gray-200 rounded" />
-            <div className="h-1 w-3/4 bg-gray-200 rounded" />
-          </div>
-          <div className="space-y-1">
-            <div className="h-1 w-9 bg-[#DC2626]/70 rounded" />
             <div className="h-1 w-2/3 bg-gray-200 rounded" />
           </div>
         </div>
       </div>
     );
   }
-  if (tpl.id === 'greeting-card') {
+
+  if (tpl.layout === 'minimal-resume') {
     return (
-      <div className="w-full h-full bg-[#FFF5F7] p-2.5 flex items-center justify-center">
-        <div className="w-full h-full rounded-xl border-2 border-[#BE185D] p-3 flex flex-col items-center justify-center text-center gap-1.5">
-          <div className="text-[6px] font-extrabold text-[#BE185D] tracking-widest">WARM WISHES</div>
-          <div className="text-[12px] font-extrabold text-[#111827] leading-tight">
-            Wishing You Joy & Success
+      <div className="w-full h-full bg-white flex flex-col overflow-hidden">
+        <div className="h-1.5 w-full" style={{ backgroundColor: st.accent }} />
+        <div className="p-2.5 space-y-2 flex-1">
+          <div className="border-b border-[#111827] pb-1.5">
+            <div className="text-[9px] font-bold font-serif text-[#111827] truncate">{headline}</div>
+            <div className="text-[5.5px] font-semibold truncate" style={{ color: st.accent }}>{kicker}</div>
           </div>
-          <div className="text-[6px] text-gray-500">Peace, happiness & bright days</div>
+          <div className="space-y-1">
+            <div className="h-1 w-9 rounded" style={{ backgroundColor: st.accent, opacity: 0.8 }} />
+            <div className="h-1 w-full bg-gray-200 rounded" />
+            <div className="h-1 w-5/6 bg-gray-200 rounded" />
+          </div>
+          <div className="space-y-1">
+            <div className="h-1 w-11 rounded" style={{ backgroundColor: st.accent, opacity: 0.8 }} />
+            <div className="h-1 w-full bg-gray-200 rounded" />
+            <div className="h-1 w-3/4 bg-gray-200 rounded" />
+          </div>
         </div>
       </div>
     );
   }
-  if (tpl.id === 'ig-promo') {
+
+  if (tpl.layout === 'modern-resume') {
     return (
-      <div className="w-full h-full bg-[#0F172A] border-t-4 border-[#DC2626] p-3 flex flex-col items-center justify-center text-center gap-2">
-        <div className="text-[6px] font-bold tracking-widest text-[#F87171]">ANNOUNCEMENT</div>
-        <div className="text-[11px] font-extrabold text-white leading-tight">
-          Make Every Document Stand Out
+      <div className="w-full h-full bg-white flex flex-col overflow-hidden">
+        <div className="p-2.5 text-white" style={{ backgroundColor: st.accent }}>
+          <div className="text-[8.5px] font-bold leading-tight truncate">{headline}</div>
+          <div className="text-[5.5px] opacity-90 truncate">{kicker}</div>
         </div>
-        <div className="px-2.5 py-0.5 rounded-full bg-[#DC2626] text-[6px] font-bold text-white">
-          LEARN MORE
+        <div className="p-2.5 space-y-2 flex-1">
+          <div className="space-y-1">
+            <div className="h-1 w-9 rounded" style={{ backgroundColor: st.accent, opacity: 0.7 }} />
+            <div className="h-1 w-full bg-gray-200 rounded" />
+            <div className="h-1 w-4/5 bg-gray-200 rounded" />
+          </div>
+          <div className="space-y-1">
+            <div className="h-1 w-12 rounded" style={{ backgroundColor: st.accent, opacity: 0.7 }} />
+            <div className="h-1 w-full bg-gray-200 rounded" />
+            <div className="h-1 w-5/6 bg-gray-200 rounded" />
+            <div className="h-1 w-3/4 bg-gray-200 rounded" />
+          </div>
         </div>
       </div>
     );
   }
-  return (
-    <div className="w-full h-full bg-[#0F172A] border-t-4 border-[#1D4ED8] p-3 flex flex-col items-center justify-center text-center gap-2">
-      <div className="text-[6px] font-bold tracking-widest text-blue-400">SPECIAL OFFER</div>
-      <div className="text-[11px] font-extrabold text-white leading-tight">Grand Opening Workshop</div>
-      <div className="px-2.5 py-0.5 rounded-full bg-[#1D4ED8] text-[6px] font-bold text-white">
-        FRI · 2:00 PM
+
+  if (tpl.layout === 'frame-card') {
+    return (
+      <div
+        className="w-full h-full p-2 flex items-center justify-center relative overflow-hidden"
+        style={{ background: `linear-gradient(155deg, ${st.bgStart}, ${st.bgEnd})` }}
+      >
+        <div className="absolute top-0 inset-x-0 h-1" style={{ backgroundColor: st.accent }} />
+        <div
+          className="w-full h-full rounded-lg border-2 p-2 flex flex-col items-center justify-center text-center gap-1"
+          style={{ borderColor: st.accent }}
+        >
+          <div className="text-[5.5px] font-extrabold tracking-widest truncate max-w-full" style={{ color: st.accent }}>
+            {kicker}
+          </div>
+          <div className="text-[10px] font-bold font-serif leading-tight line-clamp-3" style={{ color: st.text }}>
+            {headline}
+          </div>
+          {footer && (
+            <div className="text-[5px] font-medium truncate max-w-full mt-1" style={{ color: st.muted }}>
+              {footer}
+            </div>
+          )}
+        </div>
       </div>
+    );
+  }
+
+  if (tpl.layout === 'bold-poster' || tpl.layout === 'editorial-poster') {
+    return (
+      <div
+        className="w-full h-full relative overflow-hidden p-2.5 flex flex-col justify-between"
+        style={{ background: `linear-gradient(155deg, ${st.bgStart}, ${st.bgEnd})` }}
+      >
+        <div
+          className="absolute -right-6 -top-6 w-20 h-20 rounded-full opacity-20"
+          style={{ backgroundColor: st.accent }}
+        />
+        <div className="relative z-10 space-y-1.5">
+          <span
+            className="inline-block px-1.5 py-0.5 rounded-full text-[5px] font-extrabold text-white uppercase tracking-wide truncate max-w-full"
+            style={{ backgroundColor: st.accent }}
+          >
+            {kicker}
+          </span>
+          <div
+            className={`text-[11px] leading-[1.08] line-clamp-3 ${
+              tpl.layout === 'editorial-poster' ? 'font-serif font-bold' : 'font-black tracking-tight'
+            }`}
+            style={{ color: st.text }}
+          >
+            {headline}
+          </div>
+          <div className="w-6 h-1 rounded-full" style={{ backgroundColor: st.accent }} />
+        </div>
+        <div className="relative z-10 flex items-center justify-between gap-1">
+          <span
+            className="px-2 py-0.5 rounded text-[5px] font-bold text-white truncate max-w-full"
+            style={{ backgroundColor: st.accent }}
+          >
+            {footer || 'EXPLORE'}
+          </span>
+        </div>
+      </div>
+    );
+  }
+
+  if (tpl.layout === 'quote-social') {
+    return (
+      <div
+        className="w-full h-full p-2.5 flex flex-col items-center justify-center text-center gap-1 relative overflow-hidden"
+        style={{ background: `linear-gradient(155deg, ${st.bgStart}, ${st.bgEnd})` }}
+      >
+        <div className="text-[22px] font-serif leading-none -mb-2" style={{ color: st.accent }}>
+          “
+        </div>
+        <div className="text-[5px] font-extrabold tracking-widest uppercase truncate max-w-full" style={{ color: st.accent }}>
+          {kicker}
+        </div>
+        <div className="text-[9px] font-serif font-bold leading-snug line-clamp-3" style={{ color: st.text }}>
+          {headline}
+        </div>
+        <div className="w-5 h-0.5 rounded-full mt-1" style={{ backgroundColor: st.accent }} />
+      </div>
+    );
+  }
+
+  if (tpl.layout === 'split-poster') {
+    return (
+      <div
+        className="w-full h-full flex flex-col overflow-hidden"
+        style={{ background: `linear-gradient(160deg, ${st.bgStart}, ${st.bgEnd})` }}
+      >
+        <div
+          className="px-2 py-1.5 text-[5.5px] font-extrabold text-white text-center uppercase tracking-wider truncate"
+          style={{ backgroundColor: st.accent }}
+        >
+          {kicker}
+        </div>
+        <div className="flex-1 p-2.5 flex flex-col items-center justify-center text-center gap-1.5">
+          <div className="text-[10.5px] font-extrabold leading-tight line-clamp-3" style={{ color: st.text }}>
+            {headline}
+          </div>
+          {footer && (
+            <div
+              className="px-2 py-0.5 rounded-full text-[5px] font-bold text-white truncate max-w-full"
+              style={{ backgroundColor: st.accent }}
+            >
+              {footer}
+            </div>
+          )}
+        </div>
+        <div className="h-1.5 w-full" style={{ backgroundColor: st.accent }} />
+      </div>
+    );
+  }
+
+  // Default: center-social / promo-flyer / minimal-card
+  return (
+    <div
+      className="w-full h-full p-2.5 flex flex-col items-center justify-center text-center gap-1.5 relative overflow-hidden"
+      style={{ background: `linear-gradient(155deg, ${st.bgStart}, ${st.bgEnd})` }}
+    >
+      <div className="absolute top-0 inset-x-0 h-1" style={{ backgroundColor: st.accent }} />
+      <div className="text-[5.5px] font-extrabold tracking-widest uppercase truncate max-w-full" style={{ color: st.accent }}>
+        {kicker}
+      </div>
+      <div className="text-[10.5px] font-extrabold leading-tight line-clamp-3" style={{ color: st.text }}>
+        {headline}
+      </div>
+      {footer && (
+        <div
+          className="mt-1 px-2 py-0.5 rounded-full text-[5px] font-bold text-white truncate max-w-full"
+          style={{ backgroundColor: st.accent }}
+        >
+          {footer}
+        </div>
+      )}
     </div>
   );
 }
@@ -165,16 +338,22 @@ export function CreateStudioSection({
   const { t } = useLanguage();
   const [actionsOpen, setActionsOpen] = useState(true);
   const [activeTab, setActiveTab] = useState<'all' | TemplateCategory>('all');
+  const [showAllInAll, setShowAllInAll] = useState(false);
   const [selectedTemplate, setSelectedTemplate] = useState<StudioTemplateDef | null>(null);
   const [promptSeed, setPromptSeed] = useState<string>('');
   const [promptText, setPromptText] = useState('');
   const [imageModalMode, setImageModalMode] = useState<'edit' | 'remove-bg' | null>(null);
   const [listening, setListening] = useState(false);
 
-  const visibleTemplates = useMemo(() => {
+  const filteredTemplates = useMemo(() => {
     if (activeTab === 'all') return STUDIO_TEMPLATES;
-    return STUDIO_TEMPLATES.filter((t) => t.category === activeTab);
+    return STUDIO_TEMPLATES.filter((tpl) => tpl.category === activeTab);
   }, [activeTab]);
+
+  const visibleTemplates = useMemo(() => {
+    if (activeTab !== 'all' || showAllInAll) return filteredTemplates;
+    return filteredTemplates.slice(0, 12);
+  }, [activeTab, filteredTemplates, showAllInAll]);
 
   const handlePromptSubmit = (e?: React.FormEvent) => {
     e?.preventDefault();
@@ -183,22 +362,22 @@ export function CreateStudioSection({
     const low = q.toLowerCase();
     if (low.includes('resume') || low.includes('cv')) {
       setPromptSeed('');
-      setSelectedTemplate(STUDIO_TEMPLATES.find((t) => t.id === 'modern-resume') || null);
+      setSelectedTemplate(STUDIO_TEMPLATES.find((tpl) => tpl.id === 'modern-resume') || null);
     } else if (low.includes('match') || low.includes('football') || low.includes('sport')) {
       setPromptSeed(q);
-      setSelectedTemplate(STUDIO_TEMPLATES.find((t) => t.id === 'match-flyer') || null);
+      setSelectedTemplate(STUDIO_TEMPLATES.find((tpl) => tpl.id === 'match-flyer') || null);
     } else if (low.includes('research') || low.includes('project') || low.includes('science')) {
       setPromptSeed(q);
-      setSelectedTemplate(STUDIO_TEMPLATES.find((t) => t.id === 'research-poster') || null);
+      setSelectedTemplate(STUDIO_TEMPLATES.find((tpl) => tpl.id === 'research-poster') || null);
     } else if (low.includes('greeting') || low.includes('whatsapp') || low.includes('birthday') || low.includes('card')) {
       setPromptSeed(q);
-      setSelectedTemplate(STUDIO_TEMPLATES.find((t) => t.id === 'greeting-card') || null);
+      setSelectedTemplate(STUDIO_TEMPLATES.find((tpl) => tpl.id === 'greeting-card') || null);
     } else if (low.includes('instagram') || low.includes('social')) {
       setPromptSeed(q);
-      setSelectedTemplate(STUDIO_TEMPLATES.find((t) => t.id === 'ig-promo') || null);
+      setSelectedTemplate(STUDIO_TEMPLATES.find((tpl) => tpl.id === 'ig-promo') || null);
     } else if (low.includes('poster') || low.includes('flyer')) {
       setPromptSeed(q);
-      setSelectedTemplate(STUDIO_TEMPLATES.find((t) => t.id === 'business-flyer') || null);
+      setSelectedTemplate(STUDIO_TEMPLATES.find((tpl) => tpl.id === 'swiss-design') || null);
     } else {
       onAskAiWithPrompt(q);
     }
@@ -299,6 +478,15 @@ export function CreateStudioSection({
     },
   ];
 
+  const getTabLabel = (id: 'all' | TemplateCategory) => {
+    if (id === 'all') return t.all;
+    if (id === 'flyer') return t.flyer;
+    if (id === 'resume') return t.resume;
+    if (id === 'instagram') return t.instagramPost;
+    if (id === 'card') return t.card;
+    return t.poster;
+  };
+
   return (
     <section className="space-y-6 rounded-2xl bg-white dark:bg-[#12151C] border border-[#E5E7EB] dark:border-[#242A36] p-4 sm:p-6 surface-card">
       {/* Collapsible Quick actions grid */}
@@ -343,43 +531,37 @@ export function CreateStudioSection({
         )}
       </div>
 
-      {/* Templates Gallery */}
+      {/* Templates Gallery — 100 templates (20 per category) */}
       <div className="space-y-3.5">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
-          <h3 className="text-lg font-bold text-[#111827] dark:text-white tracking-tight">{t.templates}</h3>
+          <div className="flex items-baseline gap-2">
+            <h3 className="text-lg font-bold text-[#111827] dark:text-white tracking-tight">{t.templates}</h3>
+            <span className="text-xs font-medium text-[#6B7280] dark:text-[#9CA3AF] tabular-nums">
+              {filteredTemplates.length}
+            </span>
+          </div>
           <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-            {TEMPLATE_TABS.map((tab) => {
-              const tabLabel =
-                tab.id === 'all'
-                  ? t.all
-                  : tab.id === 'flyer'
-                    ? t.flyer
-                    : tab.id === 'resume'
-                      ? t.resume
-                      : tab.id === 'instagram'
-                        ? t.instagramPost
-                        : tab.id === 'card'
-                          ? t.card
-                          : t.poster;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
-                    activeTab === tab.id
-                      ? 'bg-[#DC2626] text-white'
-                      : 'text-[#4B5563] dark:text-[#9CA3AF] hover:bg-[#F3F4F6] dark:hover:bg-[#1E232E]'
-                  }`}
-                >
-                  {tabLabel}
-                </button>
-              );
-            })}
+            {TEMPLATE_TABS.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => {
+                  setActiveTab(tab.id);
+                  if (tab.id !== 'all') setShowAllInAll(false);
+                }}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                  activeTab === tab.id
+                    ? 'bg-[#DC2626] text-white'
+                    : 'text-[#4B5563] dark:text-[#9CA3AF] hover:bg-[#F3F4F6] dark:hover:bg-[#1E232E]'
+                }`}
+              >
+                {getTabLabel(tab.id)}
+              </button>
+            ))}
           </div>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
           {visibleTemplates.map((tpl) => (
             <button
               key={tpl.id}
@@ -399,6 +581,18 @@ export function CreateStudioSection({
             </button>
           ))}
         </div>
+
+        {activeTab === 'all' && filteredTemplates.length > 12 && (
+          <div className="flex justify-center pt-1">
+            <button
+              type="button"
+              onClick={() => setShowAllInAll((v) => !v)}
+              className="px-4 py-2 rounded-xl text-xs font-semibold border border-[#E5E7EB] dark:border-[#2B3242] hover:border-[#DC2626] hover:text-[#DC2626] transition-colors"
+            >
+              {showAllInAll ? 'Show less' : `View all ${filteredTemplates.length} templates`}
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Bottom Create Prompt Bar */}
