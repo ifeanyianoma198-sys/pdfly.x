@@ -3,6 +3,8 @@ import {
   getAuth,
   GoogleAuthProvider,
   signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   sendEmailVerification,
@@ -105,20 +107,63 @@ export function sanitizeFirestoreId(raw: string): string {
   return cleaned || `id_${Date.now()}`;
 }
 
-export async function signInWithGoogleAccount(): Promise<User> {
-  const result = await signInWithPopup(auth, googleProvider);
-  const user = result.user;
-  if (user && user.emailVerified) {
-    await syncUserProfile(user, document.documentElement.classList.contains('dark') ? 'dark' : 'light');
+function isInsideIframe(): boolean {
+  try {
+    return window.self !== window.top;
+  } catch {
+    return true;
   }
-  return user;
+}
+
+export async function signInWithGoogleAccount(): Promise<User | null> {
+  try {
+    const result = await signInWithPopup(auth, googleProvider);
+    const user = result.user;
+    if (user && user.emailVerified) {
+      syncUserProfile(user, document.documentElement.classList.contains('dark') ? 'dark' : 'light').catch((e) => {
+        console.warn('Profile sync skipped after sign-in:', e);
+      });
+    }
+    return user;
+  } catch (err) {
+    const code = (err as { code?: string })?.code || '';
+    const msg = err instanceof Error ? err.message : String(err);
+    const popupBlocked =
+      code === 'auth/popup-blocked' ||
+      code === 'auth/operation-not-supported-in-this-environment' ||
+      msg.includes('popup-blocked');
+    // On standalone mobile/desktop tabs where popups are blocked, redirect works smoothly.
+    if (popupBlocked && !isInsideIframe()) {
+      await signInWithRedirect(auth, googleProvider);
+      return null;
+    }
+    throw err;
+  }
+}
+
+export async function completeGoogleRedirectSignIn(): Promise<User | null> {
+  try {
+    const result = await getRedirectResult(auth);
+    const user = result?.user ?? null;
+    if (user && user.emailVerified) {
+      syncUserProfile(user, document.documentElement.classList.contains('dark') ? 'dark' : 'light').catch((e) => {
+        console.warn('Profile sync skipped after redirect sign-in:', e);
+      });
+    }
+    return user;
+  } catch (err) {
+    console.warn('Redirect sign-in check failed:', err);
+    return null;
+  }
 }
 
 export async function signInWithEmailAccount(email: string, password: string): Promise<User> {
   const result = await signInWithEmailAndPassword(auth, email.trim(), password);
   const user = result.user;
   if (user && user.emailVerified) {
-    await syncUserProfile(user, document.documentElement.classList.contains('dark') ? 'dark' : 'light');
+    syncUserProfile(user, document.documentElement.classList.contains('dark') ? 'dark' : 'light').catch((e) => {
+      console.warn('Profile sync skipped after email sign-in:', e);
+    });
   }
   return user;
 }

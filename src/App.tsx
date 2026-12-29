@@ -38,6 +38,7 @@ import {
 import { generateWelcomePdfBytes, inspectPdfBytes } from './lib/pdfEngine';
 import {
   auth,
+  completeGoogleRedirectSignIn,
   deleteDocumentMetaFromCloud,
   deleteFolderFromCloud,
   pullCloudWorkspace,
@@ -224,8 +225,20 @@ export default function App() {
     };
   }, [notify, refreshStorage]);
 
-  // Listen to optional Firebase auth state
+  // Listen to optional Firebase auth state & finish any redirect sign-in
   useEffect(() => {
+    completeGoogleRedirectSignIn().then((redirectUser) => {
+      if (redirectUser) {
+        try {
+          localStorage.setItem(ONBOARDING_WELCOME_DONE_KEY, '1');
+        } catch {
+          // ignore
+        }
+        setShowWelcomeScreen(false);
+        notify('success', `Welcome, ${redirectUser.displayName || redirectUser.email || 'back'}!`);
+      }
+    });
+
     const unsub = onAuthStateChanged(auth, async (nextUser) => {
       setUser(nextUser);
       if (nextUser && nextUser.emailVerified) {

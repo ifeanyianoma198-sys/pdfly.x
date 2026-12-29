@@ -69,7 +69,27 @@ function GoogleGlyph() {
 }
 
 function formatAuthError(err: unknown): string {
+  const code = (err as { code?: string })?.code || '';
   const raw = err instanceof Error ? err.message : String(err);
+  const host = typeof window !== 'undefined' ? window.location.hostname : '';
+  if (code === 'auth/unauthorized-domain' || raw.includes('unauthorized-domain')) {
+    return `This domain (${host}) isn't authorized yet in Firebase. In Firebase Console → Authentication → Settings → Authorized domains, add ONLY "${host}" (no https:// or trailing /).`;
+  }
+  if (code === 'auth/popup-blocked' || raw.includes('popup-blocked')) {
+    return 'Your browser blocked the Google sign-in popup. Please allow popups for this site or open the app in a full browser tab.';
+  }
+  if (code === 'auth/popup-closed-by-user' || raw.includes('popup-closed-by-user')) {
+    return 'The sign-in window was closed before finishing. Tap Continue with Google to try again.';
+  }
+  if (code === 'auth/cancelled-popup-request' || raw.includes('cancelled-popup-request')) {
+    return 'Sign-in was interrupted. Please tap Continue with Google once and wait for the popup.';
+  }
+  if (code === 'auth/network-request-failed' || raw.includes('network-request-failed')) {
+    return 'Network error while connecting to Google. Check your connection and try again.';
+  }
+  if (code === 'auth/internal-error' || raw.includes('internal-error')) {
+    return 'Google sign-in hit an internal browser/cookie error. Try opening the app directly in a new tab (outside the preview frame) or disabling strict third-party cookie blocking.';
+  }
   if (raw.includes('invalid-credential') || raw.includes('wrong-password') || raw.includes('user-not-found')) {
     return 'Incorrect email or password. Please try again.';
   }
@@ -83,7 +103,7 @@ function formatAuthError(err: unknown): string {
     return 'Please enter a valid email address.';
   }
   if (raw.includes('operation-not-allowed')) {
-    return 'Email/password sign-in is not enabled yet. Please use Continue with Google.';
+    return 'This sign-in method is not enabled in Firebase Console → Authentication → Sign-in method.';
   }
   if (raw.includes('too-many-requests')) {
     return 'Too many attempts. Please wait a moment and try again.';
@@ -111,12 +131,12 @@ export function WelcomeAuthScreen({
     setBusy('google');
     try {
       const user = await signInWithGoogleAccount();
-      onAuthenticated(user, false);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Sign-in cancelled.';
-      if (!msg.includes('popup-closed')) {
-        setFormError(formatAuthError(err));
+      if (user) {
+        onAuthenticated(user, false);
       }
+      // If null, browser is redirecting to Google Sign-In and will complete automatically on return.
+    } catch (err) {
+      setFormError(formatAuthError(err));
     } finally {
       setBusy(null);
     }
