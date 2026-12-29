@@ -4,6 +4,7 @@ import {
   Cloud,
   CloudOff,
   FolderOpen,
+  Globe,
   Home,
   Loader2,
   LogOut,
@@ -42,11 +43,19 @@ import {
   pullCloudWorkspace,
   pushDocumentMetaToCloud,
   pushFolderToCloud,
-  signInWithGoogleAccount,
   signOutAccount,
   syncUserProfile,
   testConnection,
 } from './lib/firebase';
+import {
+  ONBOARDING_LANG_DONE_KEY,
+  ONBOARDING_WELCOME_DONE_KEY,
+  applyDocumentLanguage,
+  getSavedLanguage,
+  getTranslations,
+  saveLanguagePreference,
+  type AppLanguageCode,
+} from './lib/i18n';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { HomeDashboard } from './components/HomeDashboard';
 import { ToolsView } from './components/ToolsView';
@@ -58,6 +67,8 @@ import { PdfReaderView } from './components/PdfReaderView';
 import { CommandPalette } from './components/CommandPalette';
 import { PdfLogo } from './components/PdfLogo';
 import { PWAInstallButton } from './components/PWAInstallButton';
+import { LanguageSelectScreen } from './components/LanguageSelectScreen';
+import { WelcomeAuthScreen } from './components/WelcomeAuthScreen';
 import {
   IMPORT_ACCEPT_ATTRIBUTE,
   extractFilesFromDataTransfer,
@@ -67,12 +78,12 @@ import {
   type ImportEntry,
 } from './lib/documentImport';
 
-const NAV_ITEMS: Array<{ id: NavSection; label: string; shortLabel: string; icon: typeof Home }> = [
-  { id: 'home', label: 'Home', shortLabel: 'Home', icon: Home },
-  { id: 'tools', label: 'Tools', shortLabel: 'Tools', icon: Wrench },
-  { id: 'scan', label: 'Scan', shortLabel: 'Scan', icon: ScanLine },
-  { id: 'ai', label: 'AI Assistant', shortLabel: 'AI', icon: Brain },
-  { id: 'files', label: 'Files', shortLabel: 'Files', icon: FolderOpen },
+const NAV_ITEMS: Array<{ id: NavSection; icon: typeof Home }> = [
+  { id: 'home', icon: Home },
+  { id: 'tools', icon: Wrench },
+  { id: 'scan', icon: ScanLine },
+  { id: 'ai', icon: Brain },
+  { id: 'files', icon: FolderOpen },
 ];
 
 export default function App() {
@@ -98,6 +109,30 @@ export default function App() {
   // Firebase optional auth & sync
   const [user, setUser] = useState<User | null>(null);
   const [syncing, setSyncing] = useState(false);
+
+  // Language & Onboarding screens
+  const [language, setLanguage] = useState<AppLanguageCode>(() => getSavedLanguage());
+  const [showLanguageScreen, setShowLanguageScreen] = useState<boolean>(() => {
+    try {
+      return !localStorage.getItem(ONBOARDING_LANG_DONE_KEY);
+    } catch {
+      return false;
+    }
+  });
+  const [languageReturnTo, setLanguageReturnTo] = useState<'app' | 'welcome' | 'onboarding'>('onboarding');
+  const [showWelcomeScreen, setShowWelcomeScreen] = useState<boolean>(() => {
+    try {
+      return Boolean(localStorage.getItem(ONBOARDING_LANG_DONE_KEY)) && !localStorage.getItem(ONBOARDING_WELCOME_DONE_KEY);
+    } catch {
+      return false;
+    }
+  });
+
+  const t = getTranslations(language);
+
+  useEffect(() => {
+    applyDocumentLanguage(language);
+  }, [language]);
 
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [importProgress, setImportProgress] = useState<{ done: number; total: number; current: string } | null>(null);
@@ -284,16 +319,39 @@ export default function App() {
     }
   };
 
-  const handleSignIn = async () => {
+  const handleSignIn = () => {
+    setShowWelcomeScreen(true);
+  };
+
+  const handleLanguageConfirm = (code: AppLanguageCode) => {
+    setLanguage(code);
+    saveLanguagePreference(code);
     try {
-      await signInWithGoogleAccount();
-      notify('success', 'Signed in with Google. Cloud sync enabled.');
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Sign-in cancelled.';
-      if (!msg.includes('popup-closed')) {
-        notify('error', msg);
-      }
+      localStorage.setItem(ONBOARDING_LANG_DONE_KEY, '1');
+    } catch {
+      // ignore
     }
+    setShowLanguageScreen(false);
+    if (languageReturnTo === 'onboarding') {
+      try {
+        if (!localStorage.getItem(ONBOARDING_WELCOME_DONE_KEY)) {
+          setShowWelcomeScreen(true);
+        }
+      } catch {
+        setShowWelcomeScreen(true);
+      }
+    } else if (languageReturnTo === 'welcome') {
+      setShowWelcomeScreen(true);
+    }
+  };
+
+  const handleWelcomeSkip = () => {
+    try {
+      localStorage.setItem(ONBOARDING_WELCOME_DONE_KEY, '1');
+    } catch {
+      // ignore
+    }
+    setShowWelcomeScreen(false);
   };
 
   const handleSignOut = async () => {
@@ -682,7 +740,7 @@ export default function App() {
             >
               <span className="flex items-center gap-2">
                 <Search className="w-3.5 h-3.5" />
-                Quick search
+                {t.quickSearch}
               </span>
               <kbd className="font-mono text-[10px] px-1 py-0.5 rounded bg-white dark:bg-[#0F1115] border border-[#E4E7EC] dark:border-[#252C3B]">
                 ⌘K
@@ -694,6 +752,16 @@ export default function App() {
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
               const active = section === item.id;
+              const label =
+                item.id === 'home'
+                  ? t.navHome
+                  : item.id === 'tools'
+                    ? t.navTools
+                    : item.id === 'scan'
+                      ? t.navScan
+                      : item.id === 'ai'
+                        ? t.navAi
+                        : t.navFiles;
               return (
                 <button
                   key={item.id}
@@ -705,22 +773,34 @@ export default function App() {
                   }`}
                 >
                   <Icon className="w-4 h-4 shrink-0" />
-                  {item.label}
+                  {label}
                 </button>
               );
             })}
           </nav>
 
-          {/* Sidebar Footer: Install, Theme & Optional Cloud Sync */}
-          <div className="p-3 border-t border-[#E4E7EC] dark:border-[#252C3B] space-y-2">
+          {/* Sidebar Footer: Install, Language, Theme & Optional Cloud Sync */}
+          <div className="p-3 border-t border-[#E4E7EC] dark:border-[#252C3B] space-y-1.5">
             <PWAInstallButton variant="sidebar" />
+            <button
+              onClick={() => {
+                setLanguageReturnTo('app');
+                setShowLanguageScreen(true);
+              }}
+              className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-[#5B6472] dark:text-[#94A3B8] hover:bg-[#F1F3F6] dark:hover:bg-[#191F2C] transition-colors"
+            >
+              <span className="flex items-center gap-2.5">
+                <Globe className="w-4 h-4" />
+                {t.languageLabel}
+              </span>
+            </button>
             <button
               onClick={toggleTheme}
               className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-[#5B6472] dark:text-[#94A3B8] hover:bg-[#F1F3F6] dark:hover:bg-[#191F2C] transition-colors"
             >
               <span className="flex items-center gap-2.5">
                 {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-                {darkMode ? 'Light mode' : 'Dark mode'}
+                {darkMode ? t.lightMode : t.darkMode}
               </span>
             </button>
 
@@ -733,8 +813,8 @@ export default function App() {
                     <Cloud className="w-4 h-4 text-[#DC2626] shrink-0" />
                   )}
                   <div className="min-w-0 flex-1">
-                    <div className="text-xs font-medium truncate">{user.displayName || 'Account'}</div>
-                    <div className="text-[10px] text-[#5B6472] dark:text-[#94A3B8] truncate">Cloud sync active</div>
+                    <div className="text-xs font-medium truncate">{user.displayName || t.account}</div>
+                    <div className="text-[10px] text-[#5B6472] dark:text-[#94A3B8] truncate">{t.cloudSyncActive}</div>
                   </div>
                 </div>
                 <div className="flex items-center gap-1.5">
@@ -744,11 +824,11 @@ export default function App() {
                     className="flex-1 inline-flex items-center justify-center gap-1 py-1 text-[11px] font-medium bg-white dark:bg-[#121620] border border-[#E4E7EC] dark:border-[#252C3B] rounded-md"
                   >
                     <RefreshCw className={`w-3 h-3 ${syncing ? 'animate-spin' : ''}`} />
-                    Sync
+                    {t.sync}
                   </button>
                   <button
                     onClick={handleSignOut}
-                    aria-label="Sign out"
+                    aria-label={t.signOut}
                     className="p-1 text-[#5B6472] hover:text-red-600 rounded-md hover:bg-red-50 dark:hover:bg-red-950/30"
                   >
                     <LogOut className="w-3.5 h-3.5" />
@@ -761,7 +841,7 @@ export default function App() {
                 className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium text-[#5B6472] dark:text-[#94A3B8] hover:bg-[#F1F3F6] dark:hover:bg-[#191F2C] border border-[#E4E7EC] dark:border-[#252C3B] transition-colors"
               >
                 <CloudOff className="w-4 h-4 shrink-0" />
-                Sign in for cloud sync
+                {t.signInCloudSync}
               </button>
             )}
           </div>
@@ -776,10 +856,20 @@ export default function App() {
               <PWAInstallButton variant="compact" />
               <button
                 onClick={() => setCommandOpen(true)}
-                aria-label="Quick search"
+                aria-label={t.quickSearch}
                 className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-[#5B6472] dark:text-[#94A3B8]"
               >
                 <Search className="w-4 h-4" />
+              </button>
+              <button
+                onClick={() => {
+                  setLanguageReturnTo('app');
+                  setShowLanguageScreen(true);
+                }}
+                aria-label={t.languageLabel}
+                className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-[#5B6472] dark:text-[#94A3B8]"
+              >
+                <Globe className="w-4 h-4" />
               </button>
               <button
                 onClick={toggleTheme}
@@ -790,7 +880,7 @@ export default function App() {
               </button>
               <button
                 onClick={user ? handleManualSync : handleSignIn}
-                aria-label={user ? 'Sync cloud' : 'Sign in'}
+                aria-label={user ? t.sync : t.signInButton}
                 className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-[#5B6472] dark:text-[#94A3B8]"
               >
                 {user ? (
@@ -807,7 +897,7 @@ export default function App() {
             {loading ? (
               <div className="flex flex-col items-center justify-center h-[60vh] gap-3 text-sm text-[#5B6472]">
                 <Loader2 className="w-6 h-6 animate-spin text-[#DC2626]" />
-                Loading PDFLY workspace...
+                {t.loadingWorkspace}
               </div>
             ) : section === 'home' ? (
               <HomeDashboard
@@ -886,6 +976,16 @@ export default function App() {
               {NAV_ITEMS.map((item) => {
                 const Icon = item.icon;
                 const active = section === item.id;
+                const shortLabel =
+                  item.id === 'home'
+                    ? t.navHome
+                    : item.id === 'tools'
+                      ? t.navTools
+                      : item.id === 'scan'
+                        ? t.navScan
+                        : item.id === 'ai'
+                          ? t.navAiShort
+                          : t.navFiles;
                 return (
                   <button
                     key={item.id}
@@ -903,7 +1003,7 @@ export default function App() {
                       />
                     )}
                     <Icon className="w-5 h-5" />
-                    <span className="text-[10px] font-medium whitespace-nowrap">{item.shortLabel}</span>
+                    <span className="text-[10px] font-medium whitespace-nowrap truncate max-w-[68px]">{shortLabel}</span>
                   </button>
                 );
               })}
@@ -1005,23 +1105,68 @@ export default function App() {
           }}
         />
 
+        {/* Language Selection Screen (Onboarding & Settings) */}
+        {showLanguageScreen && (
+          <LanguageSelectScreen
+            initialLanguage={language}
+            showBack={languageReturnTo !== 'onboarding'}
+            onBack={() => {
+              setShowLanguageScreen(false);
+              if (languageReturnTo === 'welcome') {
+                setShowWelcomeScreen(true);
+              }
+            }}
+            onConfirm={handleLanguageConfirm}
+          />
+        )}
+
+        {/* Welcome & Sign-In Screen (Onboarding & Cloud Sync) */}
+        {!showLanguageScreen && showWelcomeScreen && (
+          <WelcomeAuthScreen
+            language={language}
+            onAuthenticated={(signedInUser, isNewAccount) => {
+              try {
+                localStorage.setItem(ONBOARDING_WELCOME_DONE_KEY, '1');
+              } catch {
+                // ignore
+              }
+              setShowWelcomeScreen(false);
+              if (isNewAccount && !signedInUser.emailVerified) {
+                notify(
+                  'info',
+                  'Account created! Check your email inbox to verify your address and enable cloud sync.'
+                );
+              } else {
+                notify('success', `Welcome, ${signedInUser.displayName || signedInUser.email || 'back'}!`);
+              }
+            }}
+            onSkip={handleWelcomeSkip}
+            onOpenLanguage={() => {
+              setLanguageReturnTo('welcome');
+              setShowWelcomeScreen(false);
+              setShowLanguageScreen(true);
+            }}
+            onNotify={notify}
+          />
+        )}
+
         {/* Toast Notifications */}
-        <div className="fixed bottom-20 lg:bottom-5 right-4 z-50 flex flex-col gap-2 max-w-xs w-full pointer-events-none no-print">
-          {toasts.map((t) => (
+        <div className="fixed bottom-20 lg:bottom-5 right-4 z-[60] flex flex-col gap-2 max-w-xs w-full pointer-events-none no-print">
+          {toasts.map((tItem) => (
             <div
-              key={t.id}
+              key={tItem.id}
               className="pointer-events-auto flex items-start gap-2.5 px-3.5 py-2.5 rounded-xl bg-white dark:bg-[#191F2C] border border-[#E4E7EC] dark:border-[#252C3B] shadow-lg text-xs animate-pdfly-in"
             >
-              {t.type === 'success' ? (
+              {tItem.type === 'success' ? (
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-              ) : t.type === 'error' ? (
+              ) : tItem.type === 'error' ? (
                 <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
               ) : (
                 <Info className="w-4 h-4 text-[#DC2626] shrink-0 mt-0.5" />
               )}
-              <span className="flex-1 leading-snug text-[#111827] dark:text-[#F1F5F9]">{t.message}</span>
+              <span className="flex-1 leading-snug text-[#111827] dark:text-[#F1F5F9]">{tItem.message}</span>
               <button
-                onClick={() => setToasts((prev) => prev.filter((item) => item.id !== t.id))}
+                onClick={() => setToasts((prev) => prev.filter((item) => item.id !== tItem.id))}
                 className="text-[#94A3B8] hover:text-[#111827] dark:hover:text-white"
               >
                 <X className="w-3.5 h-3.5" />

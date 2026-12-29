@@ -3,6 +3,11 @@ import {
   getAuth,
   GoogleAuthProvider,
   signInWithPopup,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  updateProfile,
   signOut,
   type User,
 } from 'firebase/auth';
@@ -107,6 +112,33 @@ export async function signInWithGoogleAccount(): Promise<User> {
     await syncUserProfile(user, document.documentElement.classList.contains('dark') ? 'dark' : 'light');
   }
   return user;
+}
+
+export async function signInWithEmailAccount(email: string, password: string): Promise<User> {
+  const result = await signInWithEmailAndPassword(auth, email.trim(), password);
+  const user = result.user;
+  if (user && user.emailVerified) {
+    await syncUserProfile(user, document.documentElement.classList.contains('dark') ? 'dark' : 'light');
+  }
+  return user;
+}
+
+export async function createEmailAccount(
+  email: string,
+  password: string,
+  displayName?: string
+): Promise<User> {
+  const result = await createUserWithEmailAndPassword(auth, email.trim(), password);
+  const user = result.user;
+  if (displayName && displayName.trim()) {
+    await updateProfile(user, { displayName: displayName.trim().slice(0, 120) });
+  }
+  await sendEmailVerification(user).catch(() => {});
+  return user;
+}
+
+export async function sendPasswordReset(email: string): Promise<void> {
+  await sendPasswordResetEmail(auth, email.trim());
 }
 
 export async function signOutAccount(): Promise<void> {
