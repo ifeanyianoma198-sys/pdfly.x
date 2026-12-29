@@ -135,6 +135,8 @@ const MODE_PROMPTS: Record<string, string> = {
     'Generate a practice quiz based strictly on the provided document, image, or topic, with clear teaching explanations for each correct answer.',
   transcribe:
     'Transcribe the EXACT content shown in the image verbatim and neatly. Preserve original wording, spelling, punctuation, capitalization, headings, numbering, bullet lists, tables, and formulas.',
+  reconstruct:
+    'Analyze the document layout, preserve every image/logo/diagram/table position, decipher handwriting carefully, fix obvious spelling/grammar/punctuation errors without changing names/numbers/dates/prices, and output structured positioned blocks as JSON.',
 };
 
 const BASE_SYSTEM_INSTRUCTION = `You are PDFLY AI, an intelligent, patient, and thorough tutor and document assistant.
@@ -202,9 +204,127 @@ async function startServer() {
 
       const primaryModel = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
       const thinkingLevel =
-        mode === 'math' || mode === 'explain' || mode === 'study_notes' || mode === 'quiz' || mode === 'transcribe' || allImages.length > 0
+        mode === 'math' ||
+        mode === 'explain' ||
+        mode === 'study_notes' ||
+        mode === 'quiz' ||
+        mode === 'transcribe' ||
+        mode === 'reconstruct' ||
+        allImages.length > 0
           ? 'medium'
           : 'low';
+
+      if (mode === 'reconstruct') {
+        const interaction = await createWithFallback(ai, primaryModel, (model) => {
+          const promptText =
+            prompt ||
+            'Analyze this document photo completely. Return every heading, paragraph, list, table, footer, divider, and EVERY visual element (photo, logo, diagram, chart, illustration, signature, stamp) with accurate normalized bounding boxes (0 to 1000).';
+          const inputPayload =
+            allImages.length > 0
+              ? [
+                  { type: 'text' as const, text: promptText },
+                  ...allImages.map((img) => ({
+                    type: 'image' as const,
+                    data: img.data,
+                    mime_type: img.mimeType,
+                  })),
+                ]
+              : promptText;
+
+          return {
+            model,
+            input: inputPayload,
+            system_instruction: `You are an expert AI document layout reconstruction engine.
+Your job is to inspect a document image and reconstruct it as a clean, professional, layout-faithful structured JSON document.
+
+CRITICAL LAYOUT RULES:
+1. Preserve the ORIGINAL spatial layout faithfully using a 0..1000 normalized coordinate system where (0,0) is top-left and (1000,1000) is bottom-right.
+2. Keep columns, side-by-side blocks, centered titles, right-aligned dates/totals/signatures, and header logo positions EXACTLY where they appear relative to each other. DO NOT collapse multi-column layouts into one left-aligned column!
+3. Detect and include EVERY visual element as a block with type="image":
+   - Photographs, company logos, diagrams, charts, graphs, maps, drawings, decorative illustrations, handwritten signatures, official stamps/seals.
+   - Give each type="image" block a tight, accurate bounding box (xmin, ymin, xmax, ymax) so the client can crop and keep the actual visual inside the reconstructed document!
+   - NEVER omit images, logos, charts, or diagrams!
+4. Detect real tables as type="table" and populate tableRows (2D array of strings, row 0 = header if present). Keep exact numbers, currencies, totals, and column alignment!
+5. Classify text accurately:
+   - Main document title -> type="heading" (fontSize 18-24, bold=true)
+   - Section titles -> type="subheading" (fontSize 12.5-15, bold=true)
+   - Bullet or numbered lists -> type="list" (separate items with newlines, keep "- " or "1. ")
+   - Horizontal rules/lines -> type="divider"
+   - Bottom page footnotes/contact bars -> type="footer" (fontSize 8-9)
+   - Everything else -> type="paragraph" (fontSize 9.5-11.5)
+6. Handwriting & OCR Correction:
+   - Decipher messy, cursive, or unclear handwriting carefully using letter shapes and sentence context.
+   - Gently fix obvious spelling, grammar, and missing punctuation so poorly written notes become clean, professional text.
+   - NEVER invent missing information! NEVER silently change names, numbers, dates, phone numbers, emails, addresses, prices, totals, or formulas!
+   - If ANY word, name, number, or date cannot be read with confidence, keep your best guess wrapped like [?word?] (or [?]) and set needsReview=true with a brief reviewNote explaining what to double-check.
+7. For math/science formulas, write clean plain Unicode math (x², √(x), π, ×, ÷, =, →, ½) — NEVER LaTeX ($...$, \\frac).
+8. Ensure text blocks DO NOT overlap image blocks or each other. Return JSON matching the schema ONLY.`,
+            response_format: {
+              type: 'text',
+              mime_type: 'application/json',
+              schema: {
+                type: 'object',
+                properties: {
+                  title: { type: 'string' },
+                  correctionSummary: { type: 'string' },
+                  blocks: {
+                    type: 'array',
+                    items: {
+                      type: 'object',
+                      properties: {
+                        type: {
+                          type: 'string',
+                          enum: ['heading', 'subheading', 'paragraph', 'list', 'table', 'image', 'divider', 'footer'],
+                        },
+                        xmin: { type: 'number' },
+                        ymin: { type: 'number' },
+                        xmax: { type: 'number' },
+                        ymax: { type: 'number' },
+                        text: { type: 'string' },
+                        align: { type: 'string', enum: ['left', 'center', 'right'] },
+                        fontSize: { type: 'number' },
+                        bold: { type: 'boolean' },
+                        italic: { type: 'boolean' },
+                        tableRows: {
+                          type: 'array',
+                          items: {
+                            type: 'array',
+                            items: { type: 'string' },
+                          },
+                        },
+                        imageLabel: { type: 'string' },
+                        needsReview: { type: 'boolean' },
+                        reviewNote: { type: 'string' },
+                      },
+                      required: ['type', 'xmin', 'ymin', 'xmax', 'ymax', 'text'],
+                    },
+                  },
+                },
+                required: ['title', 'blocks'],
+              },
+            },
+            generation_config: { thinking_level: 'medium' },
+            store: false,
+          };
+        });
+
+        const rawJson = interaction.output_text?.trim() || '{}';
+        let reconstructed: unknown;
+        try {
+          reconstructed = JSON.parse(rawJson);
+        } catch {
+          const start = rawJson.indexOf('{');
+          const end = rawJson.lastIndexOf('}');
+          if (start >= 0 && end > start) {
+            reconstructed = JSON.parse(rawJson.slice(start, end + 1));
+          } else {
+            res.status(502).json({ error: 'Could not parse reconstructed document layout. Please retry.' });
+            return;
+          }
+        }
+        res.json({ type: 'reconstruct', document: reconstructed });
+        return;
+      }
 
       if (mode === 'transcribe') {
         const interaction = await createWithFallback(ai, primaryModel, (model) => {

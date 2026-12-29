@@ -644,7 +644,7 @@ export default function App() {
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
-        className="min-h-screen flex bg-[#F5F7FA] dark:bg-[#0F1115] text-[#111827] dark:text-[#F1F5F9]"
+        className="min-h-dvh w-full max-w-full overflow-x-hidden flex bg-[#F5F7FA] dark:bg-[#0F1115] text-[#111827] dark:text-[#F1F5F9]"
       >
         {/* Hidden global document & folder importers */}
         <input

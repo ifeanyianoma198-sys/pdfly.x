@@ -9,6 +9,7 @@ import {
   FileSearch,
   FileText,
   Image as ImageIcon,
+  LayoutTemplate,
   Loader2,
   MoveDown,
   MoveUp,
@@ -35,6 +36,9 @@ import {
   type ScanFilterMode,
 } from '../lib/scanProcessor';
 import { CornerCropModal } from './CornerCropModal';
+import { ReconstructEditorModal } from './ReconstructEditorModal';
+import { buildReconstructedDocumentFromAi } from '../lib/documentReconstructor';
+import type { ReconstructColorMode, ReconstructedDocument } from '../types/reconstruct';
 import type { PdfDocumentRecord } from '../types/pdf';
 
 interface ScannedPage {
@@ -129,6 +133,11 @@ export function ScanOcrView({ onSaveNewPdf, onOpenDocumentInReader, onNotify }: 
   const [dragging, setDragging] = useState(false);
   const [adjustOpenId, setAdjustOpenId] = useState<string | null>(null);
   const [croppingPageId, setCroppingPageId] = useState<string | null>(null);
+  const [reconstructingId, setReconstructingId] = useState<string | null>(null);
+  const [editorState, setEditorState] = useState<{
+    originalUrl: string;
+    doc: ReconstructedDocument;
+  } | null>(null);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -279,6 +288,70 @@ export function ScanOcrView({ onSaveNewPdf, onOpenDocumentInReader, onNotify }: 
     };
     setPages((prev) => [...prev, newPage]);
     return newPage;
+  };
+
+  const reconstructPageLayout = async (page: ScannedPage) => {
+    setReconstructingId(page.id);
+    setOcrProgress('AI analyzing layout, tables, images & handwriting...');
+    try {
+      // Send clean straightened original image so logos, photos, diagrams, and faint ink are preserved accurately
+      const cleanOriginal = await processScanPage(
+        page.originalUrl,
+        page.corners,
+        page.rotation,
+        'original',
+        0,
+        0,
+        0.88
+      );
+      const res = await fetch('/api/ai/assist', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode: 'reconstruct',
+          prompt:
+            'Reconstruct this document preserving its exact layout, columns, tables, headings, and EVERY image/logo/diagram/chart/illustration/signature region with accurate bounding boxes (0..1000). Fix obvious spelling/grammar gently without inventing info or changing names/numbers/dates/prices.',
+          images: [{ dataUrl: cleanOriginal.dataUrl, mimeType: 'image/jpeg' }],
+        }),
+      });
+      const rawText = await res.text();
+      let payload: { error?: string; type?: string; document?: Record<string, unknown> } = {};
+      try {
+        payload = rawText ? (JSON.parse(rawText) as typeof payload) : {};
+      } catch {
+        throw new Error(`AI reconstruction returned an invalid response (HTTP ${res.status}).`);
+      }
+      if (!res.ok || !payload.document) {
+        throw new Error(payload.error || 'Could not reconstruct document layout.');
+      }
+
+      const targetMode: ReconstructColorMode =
+        page.filter === 'original'
+          ? 'color'
+          : page.filter === 'grayscale'
+            ? 'grayscale'
+            : page.filter === 'enhance' || page.filter === 'magic'
+              ? 'enhanced'
+              : 'bw';
+
+      const doc = await buildReconstructedDocumentFromAi(
+        payload.document as Parameters<typeof buildReconstructedDocumentFromAi>[0],
+        cleanOriginal.dataUrl,
+        targetMode,
+        'A4'
+      );
+
+      setEditorState({ originalUrl: cleanOriginal.dataUrl, doc });
+      onNotify(
+        'success',
+        `Reconstructed ${doc.blocks.length} sections (${doc.blocks.filter((b) => b.type === 'image').length} image/logo/diagram regions preserved).`
+      );
+    } catch (err) {
+      onNotify('error', err instanceof Error ? err.message : 'AI reconstruction failed.');
+    } finally {
+      setReconstructingId(null);
+      setOcrProgress('');
+    }
   };
 
   const reprocessPage = async (id: string, patch: Partial<Pick<ScannedPage, 'filter' | 'corners' | 'rotation' | 'brightness' | 'contrast'>>) => {
@@ -869,6 +942,19 @@ export function ScanOcrView({ onSaveNewPdf, onOpenDocumentInReader, onNotify }: 
                         </div>
                         <div className="flex flex-wrap items-center gap-0.5">
                           <button
+                            disabled={reconstructingId === p.id}
+                            onClick={() => reconstructPageLayout(p)}
+                            title="AI Reconstruct Layout (preserves images, tables, columns & Before/After editor)"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md bg-[#DC2626] hover:bg-[#B91C1C] text-white mr-1 disabled:opacity-60"
+                          >
+                            {reconstructingId === p.id ? (
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                            ) : (
+                              <LayoutTemplate className="w-3 h-3" />
+                            )}
+                            AI Reconstruct
+                          </button>
+                          <button
                             onClick={() => setCroppingPageId(p.id)}
                             title="Crop & perspective adjust"
                             className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded hover:bg-red-50 dark:hover:bg-red-950/30 text-[#DC2626]"
@@ -988,6 +1074,19 @@ export function ScanOcrView({ onSaveNewPdf, onOpenDocumentInReader, onNotify }: 
           }}
         />
       )}
+
+      {/* AI Reconstructed Document Before/After & Manual Layout Editor */}
+      <ReconstructEditorModal
+        open={Boolean(editorState)}
+        originalImageUrl={editorState?.originalUrl || ''}
+        initialDoc={editorState?.doc || null}
+        onClose={() => setEditorState(null)}
+        onSaveToLibrary={async (pdfTitle, bytes) => {
+          const saved = await onSaveNewPdf(pdfTitle, bytes, 'scanned');
+          onOpenDocumentInReader(saved);
+        }}
+        onNotify={onNotify}
+      />
     </div>
   );
 }

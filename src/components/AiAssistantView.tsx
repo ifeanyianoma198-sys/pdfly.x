@@ -504,7 +504,7 @@ export function AiAssistantView({
 
   return (
     <div
-      className="max-w-3xl mx-auto px-4 sm:px-6 flex flex-col h-[calc(100vh-52px-58px)] lg:h-screen animate-pdfly-in relative"
+      className="max-w-3xl mx-auto px-4 sm:px-6 flex flex-col h-[calc(100dvh-52px-58px)] lg:h-dvh animate-pdfly-in relative"
       onDragOver={(e) => {
         if (Array.from(e.dataTransfer.types).includes('Files')) {
           e.preventDefault();
