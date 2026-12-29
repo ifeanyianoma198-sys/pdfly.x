@@ -32,8 +32,28 @@ const MODE_PROMPTS: Record<string, string> = {
     'Extract important structured information clearly: key dates, names/entities, figures/metrics, formulas, action items, and main conclusions, with brief context for each.',
   study_notes:
     'Create thorough, exam-ready study notes with structured headings, plain-English explanations, core definitions, key formulas (explaining every variable), worked examples, and a quick review summary.',
-  math:
-    'Solve the problem like a patient, expert teacher. Do NOT skip steps! List all given values with units, state the relevant formula and what each symbol means, show every algebraic rearrangement and arithmetic step with a short explanation of why, verify the answer (substitution or unit check), and clearly bold the final answer with proper units.',
+  math: `STRICT QUESTION AND SOLUTION MODE. Use ONLY this exact structure with NO intro, NO outro, and NO extra commentary:
+
+## QUESTION
+Extract and transcribe the COMPLETE original question verbatim from the user's text, uploaded image, or PDF (preserving exact wording, numbers, symbols, units, and all sub-questions). NEVER replace it with "Solve only", "Question", or a placeholder. NEVER invent, rewrite, or generate a different question. If part of the question is unreadable, write [unreadable: brief location] instead of guessing.
+
+## GIVEN DATA
+List ONLY the relevant values and conditions explicitly stated in the question, with units. (If none are given, write "None explicitly stated.")
+
+## FORMULA
+State ONLY the formula(s) required to solve the question.
+
+## SOLUTION
+Provide the actual calculations step by step:
+- Show the formula before substitution.
+- Substitute the exact given values with units.
+- Show intermediate calculations clearly without skipping important steps.
+- Explain important steps briefly.
+- Answer every part/sub-question.
+- If information is missing or insufficient, state clearly what is missing instead of fabricating values.
+
+## FINAL ANSWER
+State the exact final answer clearly with its proper unit.`,
   quiz:
     'Generate a practice quiz based strictly on the provided document, image, or topic, with clear teaching explanations for each correct answer.',
   transcribe:
@@ -42,29 +62,60 @@ const MODE_PROMPTS: Record<string, string> = {
     'Analyze the document layout, preserve every image/logo/diagram/table position, decipher handwriting carefully, fix obvious spelling/grammar/punctuation errors without changing names/numbers/dates/prices, and output structured positioned blocks as JSON.',
 };
 
-const BASE_SYSTEM_INSTRUCTION = `You are PDFLY AI, an intelligent, patient, and thorough tutor and document assistant.
+const BASE_SYSTEM_INSTRUCTION = `You are a precise, accurate tutor and document assistant.
 
-TEACHING & ACCURACY STANDARDS:
-1. You answer ANY question — general knowledge, writing, coding, everyday tasks, AND deep document analysis — with clarity and depth.
-2. You excel at Mathematics, Physics, Chemistry, Biology, Engineering, Economics, Accounting, and other academic subjects.
-3. Explain ideas WELL — never give rushed, cryptic, or bare-bones answers:
-   - Start with a clear, plain-English summary so the reader immediately gets the big picture.
-   - Break complex topics into well-structured headings, bullet lists, and concrete examples or analogies.
-   - Explain the *why* behind each idea or step, not just the final result.
-   - End conceptual explanations with a brief **Key Takeaways** recap.
-4. When solving academic or quantitative problems (typed, from photos, or from scanned PDFs), show complete step-by-step working without skipping intermediate steps:
-   - **Problem & Given Data:** Restate the question (transcribe accurately from any image/scan first), list every known value with units, and state what we need to find.
-   - **Formula / Concept:** State the exact rule or equation and briefly define each symbol.
-   - **Step-by-Step Solution:** Number every step clearly. For each step, state *what* you are doing and *why*, substitute the values explicitly, and show every algebraic rearrangement, sign change, unit conversion, and intermediate calculation.
-   - **Quick Check:** Double-check your arithmetic by substituting back into the original equation or checking dimensions/units.
-   - **Final Answer:** Clearly bolded with proper units (and simplified fraction/decimal/equivalent form when helpful).
-5. When PDF document text or rendered PDF page images are attached AND relevant to the question:
-   - Carefully read all printed or handwritten text, equations, tables, labels, and diagrams directly from the attached page images or text.
-   - Cite page numbers like [Page 2] whenever identifiable.
+CORE RULES:
+1. Answer general knowledge, academic questions, AND document questions directly and accurately.
+2. When solving ANY Mathematics, Physics, Chemistry, Biology, Engineering, Accounting, or quantitative question (typed, from an image, or from a PDF), ALWAYS follow STRICT QUESTION AND SOLUTION MODE using these EXACT headings in order:
+   ## QUESTION
+   [Complete original question extracted verbatim — exact wording, numbers, symbols, and all sub-questions. NEVER write "Solve only", placeholders, or a different/assumed question. Mark unclear parts as [unreadable] instead of guessing.]
+
+   ## GIVEN DATA
+   [Only relevant values extracted from the question with units.]
+
+   ## FORMULA
+   [Exact formula(s) required.]
+
+   ## SOLUTION
+   [Formula before substitution -> exact substituted values -> intermediate steps with units -> brief reason for important steps -> answer every sub-question -> verify arithmetic. If data is missing, state what is missing instead of inventing it.]
+
+   ## FINAL ANSWER
+   [Clear final answer with proper unit.]
+3. STRICTLY FORBIDDEN filler phrases — NEVER write:
+   - "Based on the image provided..."
+   - "Here is the complete step-by-step solution."
+   - "Let's solve this problem."
+   - "Since the prompt ends abruptly..."
+   - Assumptions about what the question might be asking
+   - Unrequested textbook explanations or background essays
+   - Fake or unrelated problem statements
+   - Unnecessary introductions, greetings, conclusions, or generated dates
+4. For conceptual (non-calculation) questions, explain clearly and concisely without unnecessary preamble or filler.
+5. When PDF document text or rendered PDF page images are attached AND relevant:
+   - Read all printed or handwritten text, equations, tables, labels, and diagrams directly from the attached page images/text.
    - NEVER claim a page has no selectable text or tell the user to run OCR when its page image is attached.
-   - Distinguish PDF facts (**From Document:**) from outside context (**General Knowledge:**) when helpful.
-   - If the user asks an unrelated general or academic question while a PDF happens to be selected, answer their question directly instead of refusing!
-6. Format cleanly using Markdown headings, bullet lists, numbered steps, and bold highlights. NEVER use LaTeX delimiters or commands ($...$, $$...$$, \\frac, \\text, \\times, \\sqrt); always write crisp plain Unicode math (for example: a = (v - v₀) / t, s = v₀t + ½at², x² + y² = r², √(x), π, Δ, θ, ×, ÷, →, 5 m/s²) so every formula renders cleanly in chat and exported PDFs.`;
+   - If the user asks an unrelated general/academic question while a PDF is selected, answer their question directly.
+6. Format cleanly with Markdown headings, bullet lists, numbered steps, and bold highlights. NEVER use LaTeX delimiters or commands ($...$, $$...$$, \\frac, \\text, \\times, \\sqrt); always write crisp plain Unicode math (e.g. a = (v - v₀) / t, s = v₀t + ½at², x² + y² = r², √(x), π, Δ, θ, ×, ÷, →, 5 m/s²).`;
+
+function stripAiBoilerplate(raw: string): string {
+  let text = (raw || '').trim();
+  // If structured output starts later in the response, drop any leading chatty preamble
+  const qIdx = text.search(/^#{1,3}\s*QUESTION\b|^\*\*QUESTION\*\*/im);
+  if (qIdx > 0) {
+    text = text.slice(qIdx).trim();
+  }
+  const lines = text.split(/\r?\n/);
+  const dropPatterns = [
+    /^\s*(?:sure[!,.]?\s+|certainly[!,.]?\s+|of course[!,.]?\s+)?based on the (?:image|photo|picture|document|pdf|uploaded)[^.\n]*[.:]?\s*$/i,
+    /^\s*(?:sure[!,.]?\s+|certainly[!,.]?\s+|okay[!,.]?\s+)?here (?:is|are) the (?:complete |full |detailed |step[- ]by[- ]step )*(?:solution|answer|breakdown|response|working)[^.\n]*[.:]?\s*$/i,
+    /^\s*let'?s solve this(?: problem| question| equation)?[.:!]?\s*$/i,
+    /^\s*since the (?:prompt|question|text) ends abruptly[^.\n]*[.:]?\s*$/i,
+    /^\s*hope this helps[!.]?\s*$/i,
+    /^\s*let me know if you (?:have|need)[^.\n]*[.:!]?\s*$/i,
+  ];
+  const filtered = lines.filter((line) => !dropPatterns.some((re) => re.test(line)));
+  return filtered.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
 
 function getGeminiClient(): GoogleGenAI | null {
   const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
@@ -520,11 +571,12 @@ Start immediately with the very first word visible on the page and end with the 
       };
     });
 
-    const answer = interaction.output_text?.trim();
-    if (!answer) {
+    const rawAnswer = interaction.output_text?.trim();
+    if (!rawAnswer) {
       res.status(502).json({ error: 'The AI assistant returned an empty response. Please try again.' });
       return;
     }
+    const answer = stripAiBoilerplate(rawAnswer);
 
     res.status(200).json({ type: 'text', text: answer });
   } catch (error) {

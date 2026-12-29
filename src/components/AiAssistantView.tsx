@@ -31,7 +31,12 @@ import type { ChatMessage, ChatMessageImage, PdfDocumentRecord } from '../types/
 import { getChatHistory, getDocumentBlob, saveChatHistory } from '../lib/indexedDb';
 import { extractPdfContextForAI, type PdfAiPageImage } from '../lib/pdfEngine';
 import { IMPORT_ACCEPT_ATTRIBUTE, importRealDocumentFile } from '../lib/documentImport';
-import { buildEntriesFromMessages, formatReadableMath, type AiPdfExportOptions } from '../lib/aiPdfExport';
+import {
+  buildEntriesFromMessages,
+  formatReadableMath,
+  isPlaceholderDirective,
+  type AiPdfExportOptions,
+} from '../lib/aiPdfExport';
 import { AiPdfPreviewModal } from './AiPdfPreviewModal';
 import { PdfFileIcon } from './PdfLogo';
 
@@ -329,20 +334,25 @@ export function AiAssistantView({
     setMenuOpen(false);
 
     const priorMessages = options?.baseMessages ?? messages;
+    const looksLikeSolveRequest =
+      mode === 'chat' &&
+      (/^\s*solve\b|\bcalculate\b|\bwork (?:this|it) out\b|\bfind (?:the value|x|y|the answer)\b/i.test(trimmedPrompt) ||
+        (imgsToSend.length > 0 && isPlaceholderDirective(trimmedPrompt)));
+    const effectiveMode = looksLikeSolveRequest ? 'math' : mode;
     const displayPrompt =
-      trimmedPrompt || (imgsToSend.length > 0 ? 'Solve or explain the attached image step by step.' : mode);
+      trimmedPrompt || (imgsToSend.length > 0 ? 'Extract the exact question shown in the attached image and solve it step by step.' : mode);
 
     const userMsg: ChatMessage = {
       id: `m_${Date.now()}`,
       role: 'user',
       content: displayPrompt,
       createdAt: Date.now(),
-      mode,
+      mode: effectiveMode,
       images: imgsToSend.length > 0 ? imgsToSend : undefined,
     };
 
     const nextHistory = options?.skipUserMessage ? priorMessages : [...priorMessages, userMsg];
-    if (mode !== 'quiz') {
+    if (effectiveMode !== 'quiz') {
       setMessages(nextHistory);
       if (!options?.skipUserMessage) {
         setInput('');
@@ -364,7 +374,7 @@ export function AiAssistantView({
             mimeType: im.mimeType,
             pageNumber: im.pageNumber,
           })),
-          mode,
+          mode: effectiveMode,
           prompt: displayPrompt,
           images: imgsToSend.map((im) => ({ dataUrl: im.dataUrl, mimeType: im.mimeType })),
           history: priorMessages.slice(-8).map((m) => ({ role: m.role, content: m.content })),
@@ -462,15 +472,24 @@ export function AiAssistantView({
   const openSingleExport = (assistantIdx: number) => {
     const answerMsg = messages[assistantIdx];
     const prevMsg = messages[assistantIdx - 1];
-    const qText = prevMsg?.role === 'user' ? prevMsg.content : undefined;
-    const shortTitle = (qText || docTitle || 'Study Solution')
+    const rawUserQ = prevMsg?.role === 'user' ? prevMsg.content : undefined;
+    const qSectionMatch = answerMsg.content.match(
+      /(?:^|\n)(?:#{1,3}\s+|\*\*)?(?:ORIGINAL\s+)?QUESTION(?:\*\*)?:?\s*\n+([^\n]+)/i
+    );
+    const extractedFirstLine = qSectionMatch?.[1]?.trim();
+    const safeFileTitle = (
+      (!isPlaceholderDirective(rawUserQ) ? rawUserQ : extractedFirstLine) ||
+      docTitle ||
+      'Solution'
+    )
+      .replace(/[^\w\- ]/g, ' ')
       .replace(/\s+/g, ' ')
       .trim()
       .slice(0, 60);
     setExportOptions({
-      title: shortTitle,
+      title: safeFileTitle || 'Solution',
       sourceDocTitle: docTitle || undefined,
-      entries: [{ question: qText, answer: answerMsg.content, timestamp: answerMsg.createdAt }],
+      entries: [{ question: rawUserQ, answer: answerMsg.content, timestamp: answerMsg.createdAt }],
     });
   };
 

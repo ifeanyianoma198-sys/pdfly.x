@@ -3,83 +3,56 @@ import type { ChatMessage } from '../types/pdf';
 
 const A4_W = 595.28;
 const A4_H = 841.89;
-const MARGIN_X = 48;
-const MARGIN_TOP = 54;
-const MARGIN_BOTTOM = 50;
+const MARGIN_X = 50;
+const MARGIN_TOP = 50;
+const MARGIN_BOTTOM = 48;
 const CONTENT_W = A4_W - MARGIN_X * 2;
 
-const PDF_RED = rgb(0.86, 0.15, 0.15);
-const INK_DARK = rgb(0.08, 0.1, 0.15);
-const INK_BODY = rgb(0.14, 0.17, 0.23);
-const INK_MUTED = rgb(0.42, 0.46, 0.54);
-const SURFACE_SOFT = rgb(0.96, 0.97, 0.98);
-const SURFACE_RED_SOFT = rgb(0.99, 0.95, 0.95);
-const BORDER_LIGHT = rgb(0.86, 0.88, 0.91);
+const ACCENT_RED = rgb(0.76, 0.12, 0.12);
+const INK_DARK = rgb(0.08, 0.09, 0.12);
+const INK_BODY = rgb(0.14, 0.16, 0.21);
+const INK_MUTED = rgb(0.42, 0.45, 0.52);
+const SURFACE_QUESTION = rgb(0.975, 0.978, 0.985);
+const SURFACE_FORMULA = rgb(0.96, 0.968, 0.98);
+const SURFACE_ANSWER = rgb(0.96, 0.985, 0.965);
+const BORDER_QUESTION = rgb(0.84, 0.86, 0.9);
+const BORDER_FORMULA = rgb(0.82, 0.85, 0.9);
+const BORDER_ANSWER = rgb(0.22, 0.55, 0.34);
+const RULE_LIGHT = rgb(0.84, 0.86, 0.89);
 
-const MATH_REPLACEMENTS: Array<[RegExp, string]> = [
-  [/−/g, '-'],
-  [/–/g, '-'],
-  [/—/g, '-'],
-  [/[“”]/g, '"'],
-  [/[‘’]/g, "'"],
-  [/…/g, '...'],
-  [/•/g, '*'],
-  [/×/g, 'x'],
-  [/·/g, '*'],
-  [/÷/g, '/'],
-  [/±/g, '+/-'],
-  [/≈/g, '~='],
-  [/≠/g, '!='],
-  [/≤/g, '<='],
-  [/≥/g, '>='],
-  [/→/g, '->'],
-  [/⇒/g, '=>'],
-  [/←/g, '<-'],
-  [/↔/g, '<->'],
-  [/√/g, 'sqrt'],
-  [/∞/g, 'infinity'],
-  [/π/g, 'pi'],
-  [/θ/g, 'theta'],
-  [/α/g, 'alpha'],
-  [/β/g, 'beta'],
-  [/γ/g, 'gamma'],
-  [/δ/g, 'delta'],
-  [/Δ/g, 'Delta'],
-  [/Σ/g, 'Sum'],
-  [/σ/g, 'sigma'],
-  [/μ/g, 'mu'],
-  [/λ/g, 'lambda'],
-  [/Ω/g, 'ohm'],
-  [/ω/g, 'omega'],
-  [/φ/g, 'phi'],
-  [/ρ/g, 'rho'],
-  [/°/g, ' deg'],
-  [/²/g, '^2'],
-  [/³/g, '^3'],
-  [/⁴/g, '^4'],
-  [/₀/g, '_0'],
-  [/₁/g, '_1'],
-  [/₂/g, '_2'],
-  [/₃/g, '_3'],
-  [/₄/g, '_4'],
-  [/₅/g, '_5'],
-  [/₆/g, '_6'],
-  [/₇/g, '_7'],
-  [/₈/g, '_8'],
-  [/₉/g, '_9'],
-];
+/** Symbols rendered directly with StandardFonts.Symbol for true textbook math typography */
+const SYMBOL_CHARS = new Set([
+  'α', 'β', 'γ', 'δ', 'ε', 'ζ', 'η', 'θ', 'κ', 'λ', 'μ', 'ν', 'ξ', 'π', 'ρ', 'σ', 'τ', 'φ', 'χ', 'ψ', 'ω',
+  'Γ', 'Δ', 'Θ', 'Λ', 'Ξ', 'Π', 'Σ', 'Φ', 'Ψ', 'Ω',
+  '√', '≈', '≠', '≤', '≥', '→', '⇒', '←', '↔', '∞', '∝', '∂', '∫', '∈', '∉', '∀', '∃', '∪', '∩', '°', '±', '×', '÷', '·', '−',
+]);
+
+const SUBSCRIPT_MAP: Record<string, string> = {
+  '₀': '0', '₁': '1', '₂': '2', '₃': '3', '₄': '4',
+  '₅': '5', '₆': '6', '₇': '7', '₈': '8', '₉': '9',
+  '₊': '+', '₋': '-', '₌': '=', '₍': '(', '₎': ')',
+  'ₐ': 'a', 'ₑ': 'e', 'ᵢ': 'i', 'ⱼ': 'j', 'ₖ': 'k',
+  'ₙ': 'n', 'ₒ': 'o', 'ₚ': 'p', 'ᵣ': 'r', 'ₛ': 's',
+  'ₜ': 't', 'ᵤ': 'u', 'ᵥ': 'v', 'ₓ': 'x',
+};
+
+const SUPERSCRIPT_MAP: Record<string, string> = {
+  '⁰': '0', '¹': '1', '²': '2', '³': '3', '⁴': '4',
+  '⁵': '5', '⁶': '6', '⁷': '7', '⁸': '8', '⁹': '9',
+  '⁺': '+', '⁻': '-', '⁼': '=', '⁽': '(', '⁾': ')',
+  'ⁿ': 'n', 'ⁱ': 'i',
+};
 
 /**
  * Cleans accidental LaTeX syntax ($...$, \frac, \text, \sqrt, etc.)
- * into clean, human-readable Unicode math for chat and PDF export.
+ * into clean human-readable Unicode math for chat and PDF export.
  */
 export function formatReadableMath(input: string): string {
   let out = input || '';
   out = out.replace(/\\text\{([^}]*)\}/g, '$1');
   out = out.replace(/\\mathrm\{([^}]*)\}/g, '$1');
   out = out.replace(/\\mathbf\{([^}]*)\}/g, '$1');
-  // Convert \frac{a}{b} (single-level nesting safe pass twice)
-  for (let i = 0; i < 2; i++) {
+  for (let i = 0; i < 3; i++) {
     out = out.replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, '($1)/($2)');
   }
   out = out.replace(/\\sqrt\{([^{}]+)\}/g, '√($1)');
@@ -100,136 +73,351 @@ export function formatReadableMath(input: string): string {
   out = out.replace(/\\gamma/g, 'γ');
   out = out.replace(/\\Delta/g, 'Δ');
   out = out.replace(/\\delta/g, 'δ');
+  out = out.replace(/\\lambda/g, 'λ');
+  out = out.replace(/\\mu/g, 'μ');
+  out = out.replace(/\\sigma/g, 'σ');
+  out = out.replace(/\\rho/g, 'ρ');
+  out = out.replace(/\\omega/g, 'ω');
+  out = out.replace(/\\Omega/g, 'Ω');
+  out = out.replace(/\\phi/g, 'φ');
   out = out.replace(/\\sum/g, 'Σ');
   out = out.replace(/\\infty/g, '∞');
   out = out.replace(/\\left|\\right/g, '');
-  out = out.replace(/\$\$([\s\S]*?)\$\$/g, '\n```\n$1\n```\n');
+  out = out.replace(/\$\$([\s\S]*?)\$\$/g, '\n$1\n');
   out = out.replace(/\$([^$\n]+)\$/g, '$1');
   return out;
 }
 
 /**
- * Safely converts Markdown/math Unicode text into WinAnsi-encodable text
- * so pdf-lib never throws encoding errors on scientific formulas.
+ * Strips unnecessary AI introductions, conclusions, assumptions, and filler phrases.
  */
-function sanitizePdfText(input: string): string {
-  let out = formatReadableMath(input || '');
-  for (const [pattern, replacement] of MATH_REPLACEMENTS) {
-    out = out.replace(pattern, replacement);
+export function stripAiBoilerplate(raw: string): string {
+  let text = (raw || '').trim();
+  const qIdx = text.search(/^#{1,3}\s*QUESTION\b|^\*\*QUESTION\*\*/im);
+  if (qIdx > 0) {
+    text = text.slice(qIdx).trim();
   }
-  // Remove non-WinAnsi characters safely while preserving printable ASCII + Latin-1
-  out = out.replace(/[^\x20-\x7E\xA0-\xFF]/g, ' ');
-  return out;
+  const lines = text.split(/\r?\n/);
+  const dropPatterns = [
+    /^\s*(?:sure[!,.]?\s+|certainly[!,.]?\s+|of course[!,.]?\s+)?based on the (?:image|photo|picture|document|pdf|uploaded)[^.\n]*[.:]?\s*$/i,
+    /^\s*(?:sure[!,.]?\s+|certainly[!,.]?\s+|okay[!,.]?\s+)?here (?:is|are) the (?:complete |full |detailed |step[- ]by[- ]step )*(?:solution|answer|breakdown|response|working)[^.\n]*[.:]?\s*$/i,
+    /^\s*let'?s solve this(?: problem| question| equation)?[.:!]?\s*$/i,
+    /^\s*since the (?:prompt|question|text) ends abruptly[^.\n]*[.:]?\s*$/i,
+    /^\s*hope this helps[!.]?\s*$/i,
+    /^\s*let me know if you (?:have|need)[^.\n]*[.:!]?\s*$/i,
+  ];
+  return lines
+    .filter((line) => !dropPatterns.some((re) => re.test(line)))
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
 }
 
-function wrapText(text: string, font: PDFFont, size: number, maxWidth: number): string[] {
-  const clean = sanitizePdfText(text).trim();
-  if (!clean) return [];
-  const words = clean.split(/\s+/);
-  const lines: string[] = [];
-  let current = '';
+/**
+ * Detects placeholder directives (like "Solve only", "Solve", "Answer this")
+ * so they are NEVER printed inside the PDF QUESTION box.
+ */
+export function isPlaceholderDirective(text?: string): boolean {
+  const s = (text || '').trim().toLowerCase().replace(/[.:!?]+$/g, '');
+  if (!s) return true;
+  const exact = new Set([
+    'solve',
+    'solve only',
+    'solve it',
+    'solve this',
+    'solve please',
+    'solve the question',
+    'solve the problem',
+    'solve this question',
+    'solve this problem',
+    'answer',
+    'answer only',
+    'answer this',
+    'question',
+    'work it out',
+    'work this out',
+    'calculate',
+    'calculate this',
+    'find the answer',
+    'help',
+    'explain',
+    'explain this',
+    'math',
+    'solve or explain the attached image step by step',
+  ]);
+  if (exact.has(s)) return true;
+  if (/^solve (?:only|this|it|the (?:attached|uploaded) (?:image|question|problem|pdf))(?: step by step)?$/.test(s)) {
+    return true;
+  }
+  return false;
+}
 
-  for (const word of words) {
-    const candidate = current ? `${current} ${word}` : word;
-    if (font.widthOfTextAtSize(candidate, size) <= maxWidth) {
-      current = candidate;
+interface GlyphRun {
+  text: string;
+  fontKind: 'regular' | 'bold' | 'symbol';
+  script: 'normal' | 'sup' | 'sub';
+}
+
+function tokenizeMathRuns(raw: string, baseBold: boolean): GlyphRun[] {
+  let clean = formatReadableMath(raw || '')
+    .replace(/[“”]/g, '"')
+    .replace(/[‘’]/g, "'")
+    .replace(/[–—]/g, '-')
+    .replace(/…/g, '...')
+    .replace(/•/g, '*')
+    .replace(/`/g, '');
+
+  const runs: GlyphRun[] = [];
+  const push = (text: string, fontKind: GlyphRun['fontKind'], script: GlyphRun['script']) => {
+    if (!text) return;
+    const prev = runs[runs.length - 1];
+    if (prev && prev.fontKind === fontKind && prev.script === script) {
+      prev.text += text;
     } else {
-      if (current) lines.push(current);
-      // Break ultra-long unbroken tokens safely
-      if (font.widthOfTextAtSize(word, size) > maxWidth) {
-        let chunk = '';
-        for (const ch of word) {
-          const next = chunk + ch;
-          if (font.widthOfTextAtSize(next, size) <= maxWidth) {
-            chunk = next;
-          } else {
-            if (chunk) lines.push(chunk);
-            chunk = ch;
-          }
+      runs.push({ text, fontKind, script });
+    }
+  };
+
+  const chars = Array.from(clean);
+  for (let i = 0; i < chars.length; i++) {
+    const ch = chars[i];
+    if (SUBSCRIPT_MAP[ch]) {
+      push(SUBSCRIPT_MAP[ch], 'regular', 'sub');
+      continue;
+    }
+    if (SUPERSCRIPT_MAP[ch]) {
+      push(SUPERSCRIPT_MAP[ch], 'regular', 'sup');
+      continue;
+    }
+    // Support ASCII caret powers like m^2 or x^-3 only when immediately followed by digits/sign/letter
+    if (ch === '^' && i + 1 < chars.length && /[0-9\-+a-zA-Z(]/.test(chars[i + 1])) {
+      let end = i + 1;
+      if (chars[end] === '(') {
+        const close = chars.indexOf(')', end + 1);
+        if (close > end) {
+          push(chars.slice(end + 1, close).join(''), 'regular', 'sup');
+          i = close;
+          continue;
         }
-        current = chunk;
       } else {
-        current = word;
+        while (end < chars.length && /[0-9\-+n]/.test(chars[end])) end++;
+        const exp = chars.slice(i + 1, end).join('');
+        if (exp) {
+          push(exp, 'regular', 'sup');
+          i = end - 1;
+          continue;
+        }
       }
     }
+    if (SYMBOL_CHARS.has(ch)) {
+      push(ch, 'symbol', 'normal');
+      continue;
+    }
+    const code = ch.charCodeAt(0);
+    if ((code >= 0x20 && code <= 0x7e) || (code >= 0xa0 && code <= 0xff)) {
+      push(ch, baseBold ? 'bold' : 'regular', 'normal');
+    } else {
+      push(' ', baseBold ? 'bold' : 'regular', 'normal');
+    }
   }
-  if (current) lines.push(current);
-  return lines;
+  return runs;
 }
 
-interface TextSegment {
-  text: string;
-  bold: boolean;
+interface FontsBundle {
+  regular: PDFFont;
+  bold: PDFFont;
+  symbol: PDFFont;
 }
 
-function parseInlineBold(line: string): TextSegment[] {
-  const stripped = line.replace(/`([^`]+)`/g, '$1');
-  const parts = stripped.split(/(\*\*[^*]+\*\*)/g);
-  const segments: TextSegment[] = [];
+function safeFontWidth(font: PDFFont, text: string, size: number): number {
+  try {
+    return font.widthOfTextAtSize(text, size);
+  } catch {
+    return text.length * size * 0.55;
+  }
+}
+
+function getRunFont(fonts: FontsBundle, run: GlyphRun): PDFFont {
+  if (run.fontKind === 'symbol') return fonts.symbol;
+  if (run.fontKind === 'bold') return fonts.bold;
+  return fonts.regular;
+}
+
+function getRunSize(size: number, run: GlyphRun): number {
+  return run.script === 'normal' ? size : size * 0.7;
+}
+
+function parseBoldAndMathRuns(line: string, forceBold = false): GlyphRun[] {
+  const parts = (line || '').split(/(\*\*[^*]+\*\*)/g);
+  const runs: GlyphRun[] = [];
   for (const part of parts) {
     if (!part) continue;
     if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
-      segments.push({ text: sanitizePdfText(part.slice(2, -2)), bold: true });
+      runs.push(...tokenizeMathRuns(part.slice(2, -2), true));
     } else {
-      segments.push({ text: sanitizePdfText(part.replace(/\*/g, '')), bold: false });
+      runs.push(...tokenizeMathRuns(part.replace(/\*/g, ''), forceBold));
     }
   }
-  return segments;
+  return runs;
 }
 
-function drawRichParagraph(
-  ctx: {
-    page: PDFPage;
-    y: number;
-    ensureSpace: (needed: number) => void;
-    regular: PDFFont;
-    bold: PDFFont;
-  },
-  rawLine: string,
-  size: number,
-  x: number,
-  maxWidth: number,
-  lineHeight: number,
-  color = INK_BODY
-) {
-  const segments = parseInlineBold(rawLine);
-  const tokens: Array<{ word: string; bold: boolean }> = [];
-  for (const seg of segments) {
-    const words = seg.text.split(/(\s+)/);
-    for (const w of words) {
-      if (!w) continue;
-      tokens.push({ word: w, bold: seg.bold });
+/** Splits glyph runs into word-level tokens so wrapping never breaks inside numbers or words */
+function wrapRuns(runs: GlyphRun[], fonts: FontsBundle, size: number, maxWidth: number): GlyphRun[][] {
+  // Flatten into atomic chunks preserving word boundaries
+  const words: GlyphRun[][] = [[]];
+  for (const run of runs) {
+    const pieces = run.text.split(/(\s+)/);
+    for (const p of pieces) {
+      if (!p) continue;
+      if (/^\s+$/.test(p)) {
+        if (words[words.length - 1].length > 0) words.push([{ ...run, text: ' ' }]);
+        words.push([]);
+      } else {
+        words[words.length - 1].push({ ...run, text: p });
+      }
     }
   }
 
-  let lines: Array<Array<{ word: string; bold: boolean }>> = [[]];
-  let lineW = 0;
+  const cleanWords = words.filter((w) => w.length > 0);
+  const lines: GlyphRun[][] = [[]];
+  let curW = 0;
 
-  for (const tok of tokens) {
-    const f = tok.bold ? ctx.bold : ctx.regular;
-    const isSpace = /^\s+$/.test(tok.word);
-    const w = f.widthOfTextAtSize(tok.word, size);
-    if (!isSpace && lineW + w > maxWidth && lines[lines.length - 1].length > 0) {
-      lines.push([tok]);
-      lineW = w;
+  const measureChunk = (chunk: GlyphRun[]) =>
+    chunk.reduce((acc, r) => acc + safeFontWidth(getRunFont(fonts, r), r.text, getRunSize(size, r)), 0);
+
+  for (const chunk of cleanWords) {
+    const isSpace = chunk.length === 1 && /^\s+$/.test(chunk[0].text);
+    const cw = measureChunk(chunk);
+    if (!isSpace && curW + cw > maxWidth && lines[lines.length - 1].length > 0) {
+      // Trim trailing space on previous line
+      while (
+        lines[lines.length - 1].length > 0 &&
+        /^\s+$/.test(lines[lines.length - 1][lines[lines.length - 1].length - 1].text)
+      ) {
+        lines[lines.length - 1].pop();
+      }
+      lines.push([...chunk]);
+      curW = cw;
     } else {
       if (isSpace && lines[lines.length - 1].length === 0) continue;
-      lines[lines.length - 1].push(tok);
-      lineW += w;
+      lines[lines.length - 1].push(...chunk);
+      curW += cw;
     }
   }
 
-  for (const lineTokens of lines) {
-    if (!lineTokens.length) continue;
-    ctx.ensureSpace(lineHeight);
-    let cursorX = x;
-    for (const tok of lineTokens) {
-      const f = tok.bold ? ctx.bold : ctx.regular;
-      ctx.page.drawText(tok.word, { x: cursorX, y: ctx.y, size, font: f, color });
-      cursorX += f.widthOfTextAtSize(tok.word, size);
+  return lines.filter((l) => l.length > 0);
+}
+
+function drawRunLine(
+  page: PDFPage,
+  line: GlyphRun[],
+  x: number,
+  y: number,
+  size: number,
+  fonts: FontsBundle,
+  color = INK_BODY
+) {
+  let cursorX = x;
+  for (const run of line) {
+    const f = getRunFont(fonts, run);
+    const rSize = getRunSize(size, run);
+    const yOffset = run.script === 'sup' ? size * 0.34 : run.script === 'sub' ? -size * 0.18 : 0;
+    try {
+      page.drawText(run.text, {
+        x: cursorX,
+        y: y + yOffset,
+        size: rSize,
+        font: f,
+        color,
+      });
+      cursorX += safeFontWidth(f, run.text, rSize);
+    } catch {
+      const asciiFallback = run.text.replace(/[^\x20-\x7E]/g, ' ');
+      page.drawText(asciiFallback, {
+        x: cursorX,
+        y: y + yOffset,
+        size: rSize,
+        font: fonts.regular,
+        color,
+      });
+      cursorX += safeFontWidth(fonts.regular, asciiFallback, rSize);
     }
-    ctx.y -= lineHeight;
   }
+}
+
+interface ParsedSection {
+  kind: 'question' | 'given' | 'formula' | 'solution' | 'answer' | 'body';
+  heading?: string;
+  lines: string[];
+}
+
+const SECTION_HEADER_MAP: Array<{ re: RegExp; kind: ParsedSection['kind']; heading: string }> = [
+  { re: /^(?:#{1,3}\s+|\*\*)?(?:ORIGINAL\s+)?QUESTION(?:\s*\d+)?(?:\*\*|:)?\s*$/i, kind: 'question', heading: 'QUESTION' },
+  { re: /^(?:#{1,3}\s+|\*\*)?GIVEN(?:\s+DATA|\s+VALUES)?(?:\*\*|:)?\s*$/i, kind: 'given', heading: 'GIVEN DATA' },
+  { re: /^(?:#{1,3}\s+|\*\*)?FORMULAS?(?:\*\*|:)?\s*$/i, kind: 'formula', heading: 'FORMULA' },
+  { re: /^(?:#{1,3}\s+|\*\*)?(?:STEP[- ]BY[- ]STEP\s+)?SOLUTIONS?(?:\*\*|:)?\s*$/i, kind: 'solution', heading: 'SOLUTION' },
+  { re: /^(?:#{1,3}\s+|\*\*)?(?:FINAL\s+)?ANSWERS?(?:\*\*|:)?\s*$/i, kind: 'answer', heading: 'FINAL ANSWER' },
+];
+
+function parseStructuredSolution(answerRaw: string): {
+  isStructured: boolean;
+  sections: ParsedSection[];
+  extractedQuestion: string | null;
+} {
+  const cleaned = stripAiBoilerplate(answerRaw);
+  const lines = cleaned.replace(/\r\n/g, '\n').split('\n');
+  const sections: ParsedSection[] = [];
+  let current: ParsedSection | null = null;
+  let foundStructuredHeader = false;
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    const matched = SECTION_HEADER_MAP.find((s) => s.re.test(trimmed));
+    if (matched) {
+      foundStructuredHeader = true;
+      current = { kind: matched.kind, heading: matched.heading, lines: [] };
+      sections.push(current);
+      continue;
+    }
+
+    // Handle inline "QUESTION: ..." or "FINAL ANSWER: ..." on the same line
+    const inlineMatch = trimmed.match(
+      /^(?:#{1,3}\s+|\*\*)?(QUESTION|GIVEN DATA|GIVEN|FORMULA|SOLUTION|FINAL ANSWER|ANSWER)(?:\*\*)?:\s*(.+)$/i
+    );
+    if (inlineMatch) {
+      const label = inlineMatch[1].toUpperCase();
+      const rest = inlineMatch[2].trim();
+      const kind: ParsedSection['kind'] = label.startsWith('QUESTION')
+        ? 'question'
+        : label.startsWith('GIVEN')
+          ? 'given'
+          : label.startsWith('FORMULA')
+            ? 'formula'
+            : label.startsWith('SOLUTION')
+              ? 'solution'
+              : 'answer';
+      const heading =
+        kind === 'given' ? 'GIVEN DATA' : kind === 'answer' ? 'FINAL ANSWER' : kind.toUpperCase();
+      foundStructuredHeader = true;
+      current = { kind, heading, lines: rest ? [rest] : [] };
+      sections.push(current);
+      continue;
+    }
+
+    if (!current) {
+      current = { kind: 'body', lines: [] };
+      sections.push(current);
+    }
+    current.lines.push(line);
+  }
+
+  const questionSec = sections.find((s) => s.kind === 'question');
+  const extractedQuestion = questionSec ? questionSec.lines.join('\n').trim() || null : null;
+  return {
+    isStructured: foundStructuredHeader,
+    sections: sections.filter((s) => s.lines.some((l) => l.trim().length > 0)),
+    extractedQuestion,
+  };
 }
 
 export interface AiPdfExportOptions {
@@ -244,307 +432,353 @@ export interface AiPdfExportOptions {
 
 export async function generateAiAnswerPdfBytes(options: AiPdfExportOptions): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
-  const regular = await doc.embedFont(StandardFonts.Helvetica);
-  const bold = await doc.embedFont(StandardFonts.HelveticaBold);
-  const mono = await doc.embedFont(StandardFonts.Courier);
+  const fonts: FontsBundle = {
+    regular: await doc.embedFont(StandardFonts.Helvetica),
+    bold: await doc.embedFont(StandardFonts.HelveticaBold),
+    symbol: await doc.embedFont(StandardFonts.Symbol),
+  };
 
-  const safeTitle = sanitizePdfText(options.title.trim() || 'Study Solution').slice(0, 90);
-  const dateLabel = new Date().toLocaleDateString(undefined, {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-  });
+  if (options.title.trim()) {
+    doc.setTitle(options.title.trim().slice(0, 90));
+  }
 
   const pages: PDFPage[] = [];
   let page = doc.addPage([A4_W, A4_H]);
   pages.push(page);
   let y = A4_H - MARGIN_TOP;
 
-  const drawContinuationHeader = (p: PDFPage) => {
-    p.drawText(safeTitle.slice(0, 82), {
-      x: MARGIN_X,
-      y: A4_H - 30,
-      size: 8,
-      font: regular,
-      color: INK_MUTED,
-    });
-    p.drawLine({
-      start: { x: MARGIN_X, y: A4_H - 36 },
-      end: { x: A4_W - MARGIN_X, y: A4_H - 36 },
-      thickness: 0.5,
-      color: BORDER_LIGHT,
-    });
+  const ensureSpace = (needed: number) => {
+    if (y - needed < MARGIN_BOTTOM) {
+      page = doc.addPage([A4_W, A4_H]);
+      pages.push(page);
+      y = A4_H - MARGIN_TOP;
+    }
   };
 
-  const ctx = {
-    get page() {
-      return page;
-    },
-    get y() {
-      return y;
-    },
-    set y(val: number) {
-      y = val;
-    },
-    ensureSpace(needed: number) {
-      if (y - needed < MARGIN_BOTTOM) {
-        page = doc.addPage([A4_W, A4_H]);
-        pages.push(page);
-        drawContinuationHeader(page);
-        y = A4_H - MARGIN_TOP - 8;
+  const drawBoxSection = (
+    heading: string,
+    rawLines: string[],
+    opts: {
+      bg: ReturnType<typeof rgb>;
+      border: ReturnType<typeof rgb>;
+      accentBar?: ReturnType<typeof rgb>;
+      headingColor: ReturnType<typeof rgb>;
+      fontSize: number;
+      boldBody?: boolean;
+      lineHeight: number;
+    }
+  ) => {
+    const padX = 14;
+    const padTop = 12;
+    const padBottom = 11;
+    const innerW = CONTENT_W - padX * 2;
+    const wrappedBlocks: GlyphRun[][] = [];
+
+    for (const rawLine of rawLines) {
+      const t = rawLine.trim();
+      if (!t) {
+        wrappedBlocks.push([]);
+        continue;
       }
-    },
-    regular,
-    bold,
-  };
+      const cleanLine = t.replace(/^[-*]\s+/, '• ');
+      const runs = parseBoldAndMathRuns(cleanLine, opts.boldBody);
+      wrappedBlocks.push(...wrapRuns(runs, fonts, opts.fontSize, innerW));
+    }
 
-  // Cover Header Band
-  page.drawRectangle({
-    x: MARGIN_X,
-    y: y - 4,
-    width: 4,
-    height: 44,
-    color: PDF_RED,
-  });
-  page.drawText('STUDY & SOLUTION REPORT', {
-    x: MARGIN_X + 14,
-    y: y + 28,
-    size: 8,
-    font: bold,
-    color: PDF_RED,
-  });
-  const titleLines = wrapText(safeTitle, bold, 17, CONTENT_W - 18).slice(0, 2);
-  let titleY = y + 8;
-  for (const tl of titleLines) {
-    page.drawText(tl, { x: MARGIN_X + 14, y: titleY, size: 17, font: bold, color: INK_DARK });
-    titleY -= 20;
-  }
-  y = Math.min(y - 18, titleY - 2);
+    // Trim trailing blanks
+    while (wrappedBlocks.length > 0 && wrappedBlocks[wrappedBlocks.length - 1].length === 0) {
+      wrappedBlocks.pop();
+    }
+    if (!wrappedBlocks.length) return;
 
-  const metaParts = [`Generated ${dateLabel}`];
-  if (options.sourceDocTitle) {
-    metaParts.push(`Source PDF: ${sanitizePdfText(options.sourceDocTitle).slice(0, 60)}`);
-  }
-  page.drawText(metaParts.join('   *   '), {
-    x: MARGIN_X,
-    y,
-    size: 8.5,
-    font: regular,
-    color: INK_MUTED,
-  });
-  y -= 10;
-  page.drawLine({
-    start: { x: MARGIN_X, y },
-    end: { x: A4_W - MARGIN_X, y },
-    thickness: 0.75,
-    color: BORDER_LIGHT,
-  });
-  y -= 20;
+    const textH = wrappedBlocks.reduce((acc, l) => acc + (l.length ? opts.lineHeight : opts.lineHeight * 0.45), 0);
+    const totalH = padTop + 14 + textH + padBottom;
 
-  // Render each Q&A entry cleanly
-  for (let idx = 0; idx < options.entries.length; idx++) {
-    const entry = options.entries[idx];
+    // Keep short boxes intact on one page; split very tall boxes naturally across pages
+    if (totalH <= A4_H - MARGIN_TOP - MARGIN_BOTTOM) {
+      ensureSpace(totalH + 6);
+      const boxTop = y;
+      const boxBottom = boxTop - totalH;
 
-    if (idx > 0) {
-      ctx.ensureSpace(26);
+      page.drawRectangle({
+        x: MARGIN_X,
+        y: boxBottom,
+        width: CONTENT_W,
+        height: totalH,
+        color: opts.bg,
+        borderColor: opts.border,
+        borderWidth: 0.75,
+      });
+      if (opts.accentBar) {
+        page.drawRectangle({
+          x: MARGIN_X,
+          y: boxBottom,
+          width: 3.5,
+          height: totalH,
+          color: opts.accentBar,
+        });
+      }
+
+      page.drawText(heading, {
+        x: MARGIN_X + padX,
+        y: boxTop - padTop - 7,
+        size: 8.5,
+        font: fonts.bold,
+        color: opts.headingColor,
+      });
+
+      let cy = boxTop - padTop - 22;
+      for (const line of wrappedBlocks) {
+        if (!line.length) {
+          cy -= opts.lineHeight * 0.45;
+          continue;
+        }
+        drawRunLine(page, line, MARGIN_X + padX, cy, opts.fontSize, fonts, INK_DARK);
+        cy -= opts.lineHeight;
+      }
+      y = boxBottom - 14;
+    } else {
+      ensureSpace(34);
+      page.drawText(heading, {
+        x: MARGIN_X,
+        y,
+        size: 9,
+        font: fonts.bold,
+        color: opts.headingColor,
+      });
       y -= 6;
       page.drawLine({
         start: { x: MARGIN_X, y },
         end: { x: A4_W - MARGIN_X, y },
-        thickness: 0.5,
-        color: BORDER_LIGHT,
+        thickness: 0.8,
+        color: opts.accentBar || opts.border,
       });
-      y -= 18;
-    }
-
-    // Question Callout Card
-    if (entry.question?.trim()) {
-      const qLabel = options.entries.length > 1 ? `QUESTION ${idx + 1}` : 'QUESTION';
-      const qLines = wrapText(entry.question.trim(), bold, 10.5, CONTENT_W - 28);
-      const boxH = qLines.length * 15 + 26;
-      ctx.ensureSpace(boxH + 12);
-
-      page.drawRectangle({
-        x: MARGIN_X,
-        y: y - boxH + 10,
-        width: CONTENT_W,
-        height: boxH,
-        color: SURFACE_RED_SOFT,
-        borderColor: rgb(0.95, 0.78, 0.78),
-        borderWidth: 0.75,
-      });
-      page.drawText(qLabel, {
-        x: MARGIN_X + 12,
-        y: y - 4,
-        size: 7.5,
-        font: bold,
-        color: PDF_RED,
-      });
-      let qy = y - 20;
-      for (const ql of qLines) {
-        page.drawText(ql, { x: MARGIN_X + 12, y: qy, size: 10.5, font: bold, color: INK_DARK });
-        qy -= 15;
-      }
-      y -= boxH + 12;
-    }
-
-    // Answer Markdown Renderer
-    const answerLines = (entry.answer || '').replace(/\r\n/g, '\n').split('\n');
-    let inCodeBlock = false;
-    let codeBuffer: string[] = [];
-
-    const flushCodeBlock = () => {
-      if (!codeBuffer.length) return;
-      const wrapped: string[] = [];
-      for (const cl of codeBuffer) {
-        const sub = wrapText(cl, mono, 9, CONTENT_W - 24);
-        wrapped.push(...(sub.length ? sub : ['']));
-      }
-      const boxH = Math.max(24, wrapped.length * 13 + 16);
-      ctx.ensureSpace(boxH + 8);
-      page.drawRectangle({
-        x: MARGIN_X,
-        y: y - boxH + 10,
-        width: CONTENT_W,
-        height: boxH,
-        color: SURFACE_SOFT,
-        borderColor: BORDER_LIGHT,
-        borderWidth: 0.6,
-      });
-      let cy = y - 5;
-      for (const wl of wrapped) {
-        if (wl) page.drawText(wl, { x: MARGIN_X + 12, y: cy, size: 9, font: mono, color: INK_DARK });
-        cy -= 13;
-      }
-      y -= boxH + 10;
-      codeBuffer = [];
-    };
-
-    for (const rawLine of answerLines) {
-      const trimmed = rawLine.trim();
-
-      if (trimmed.startsWith('```')) {
-        if (inCodeBlock) {
-          flushCodeBlock();
-          inCodeBlock = false;
-        } else {
-          inCodeBlock = true;
-          codeBuffer = [];
+      y -= 15;
+      for (const line of wrappedBlocks) {
+        if (!line.length) {
+          y -= opts.lineHeight * 0.45;
+          continue;
         }
-        continue;
+        ensureSpace(opts.lineHeight);
+        drawRunLine(page, line, MARGIN_X + 4, y, opts.fontSize, fonts, INK_DARK);
+        y -= opts.lineHeight;
       }
+      y -= 12;
+    }
+  };
 
-      if (inCodeBlock) {
-        codeBuffer.push(rawLine);
-        continue;
-      }
+  const drawSectionHeading = (title: string) => {
+    ensureSpace(30);
+    page.drawText(title, {
+      x: MARGIN_X,
+      y,
+      size: 9.5,
+      font: fonts.bold,
+      color: ACCENT_RED,
+    });
+    y -= 5;
+    page.drawLine({
+      start: { x: MARGIN_X, y },
+      end: { x: A4_W - MARGIN_X, y },
+      thickness: 0.7,
+      color: RULE_LIGHT,
+    });
+    y -= 14;
+  };
 
+  const drawFlowLines = (rawLines: string[], fontSize = 10.2, lineHeight = 15.6) => {
+    for (const rawLine of rawLines) {
+      const trimmed = rawLine.trim();
       if (!trimmed) {
-        y -= 6;
+        y -= 5.5;
         continue;
       }
-
       if (/^---+$/.test(trimmed)) {
-        ctx.ensureSpace(14);
-        y -= 4;
+        ensureSpace(12);
+        y -= 3;
         page.drawLine({
           start: { x: MARGIN_X, y },
           end: { x: A4_W - MARGIN_X, y },
-          thickness: 0.4,
-          color: BORDER_LIGHT,
+          thickness: 0.5,
+          color: RULE_LIGHT,
         });
-        y -= 10;
+        y -= 9;
         continue;
       }
 
-      // Headings
       const hMatch = trimmed.match(/^(#{1,3})\s+(.*)$/);
       if (hMatch) {
-        const level = hMatch[1].length;
-        const size = level === 1 ? 14 : level === 2 ? 12 : 10.8;
-        y -= level === 1 ? 6 : 4;
-        ctx.ensureSpace(size + 12);
-        const hLines = wrapText(hMatch[2].replace(/\*\*/g, ''), bold, size, CONTENT_W);
-        for (const hl of hLines) {
-          ctx.ensureSpace(size + 6);
-          page.drawText(hl, {
-            x: MARGIN_X,
-            y,
-            size,
-            font: bold,
-            color: level === 1 ? PDF_RED : INK_DARK,
-          });
+        const size = hMatch[1].length === 1 ? 12.5 : hMatch[1].length === 2 ? 11.2 : 10.4;
+        y -= 4;
+        ensureSpace(size + 10);
+        const lines = wrapRuns(parseBoldAndMathRuns(hMatch[2], true), fonts, size, CONTENT_W);
+        for (const l of lines) {
+          ensureSpace(size + 6);
+          drawRunLine(page, l, MARGIN_X, y, size, fonts, INK_DARK);
           y -= size * 1.4;
         }
         y -= 2;
         continue;
       }
 
-      // Display formula line (e.g. standalone $$ ... $$)
-      if ((trimmed.startsWith('$$') && trimmed.endsWith('$$')) || (trimmed.startsWith('[') && trimmed.endsWith(']'))) {
-        const formula = trimmed.replace(/^\$\$|\$\$$/g, '').trim();
-        if (formula.length > 2) {
-          codeBuffer.push(formula);
-          flushCodeBlock();
-          continue;
-        }
-      }
-
-      // Bullet list item
       const bulletMatch = trimmed.match(/^[-*]\s+(.*)$/);
       if (bulletMatch) {
-        ctx.ensureSpace(15);
-        page.drawCircle({ x: MARGIN_X + 6, y: y + 3.2, size: 1.8, color: PDF_RED });
-        drawRichParagraph(ctx, bulletMatch[1], 10, MARGIN_X + 16, CONTENT_W - 16, 14.8, INK_BODY);
-        y -= 2;
+        const lines = wrapRuns(parseBoldAndMathRuns(bulletMatch[1]), fonts, fontSize, CONTENT_W - 18);
+        lines.forEach((l, li) => {
+          ensureSpace(lineHeight);
+          if (li === 0) {
+            page.drawCircle({ x: MARGIN_X + 7, y: y + 3.2, size: 1.7, color: ACCENT_RED });
+          }
+          drawRunLine(page, l, MARGIN_X + 18, y, fontSize, fonts, INK_BODY);
+          y -= lineHeight;
+        });
+        y -= 1.5;
         continue;
       }
 
-      // Numbered step / list item
-      const numMatch = trimmed.match(/^(\d+[.)])\s+(.*)$/);
+      const numMatch = trimmed.match(/^(\d+[.)]|Step\s+\d+:?)\s+(.*)$/i);
       if (numMatch) {
-        ctx.ensureSpace(15);
-        const numLabel = sanitizePdfText(numMatch[1]);
-        page.drawText(numLabel, { x: MARGIN_X + 2, y, size: 10, font: bold, color: PDF_RED });
-        drawRichParagraph(ctx, numMatch[2], 10, MARGIN_X + 20, CONTENT_W - 20, 14.8, INK_BODY);
+        const label = numMatch[1];
+        const labelW = Math.max(18, safeFontWidth(fonts.bold, `${label} `, fontSize));
+        const lines = wrapRuns(parseBoldAndMathRuns(numMatch[2]), fonts, fontSize, CONTENT_W - labelW - 2);
+        lines.forEach((l, li) => {
+          ensureSpace(lineHeight);
+          if (li === 0) {
+            page.drawText(label, {
+              x: MARGIN_X + 2,
+              y,
+              size: fontSize,
+              font: fonts.bold,
+              color: INK_DARK,
+            });
+          }
+          drawRunLine(page, l, MARGIN_X + 2 + labelW, y, fontSize, fonts, INK_BODY);
+          y -= lineHeight;
+        });
         y -= 2;
         continue;
       }
 
-      // Regular rich paragraph
-      drawRichParagraph(ctx, trimmed, 10, MARGIN_X, CONTENT_W, 14.8, INK_BODY);
-      y -= 2;
+      const lines = wrapRuns(parseBoldAndMathRuns(trimmed), fonts, fontSize, CONTENT_W);
+      for (const l of lines) {
+        ensureSpace(lineHeight);
+        drawRunLine(page, l, MARGIN_X, y, fontSize, fonts, INK_BODY);
+        y -= lineHeight;
+      }
+      y -= 1.5;
+    }
+  };
+
+  // Render strictly Question -> Given Data -> Formula -> Solution -> Final Answer (no decorative report header/date!)
+  for (let idx = 0; idx < options.entries.length; idx++) {
+    const entry = options.entries[idx];
+    if (idx > 0) {
+      ensureSpace(26);
+      y -= 6;
+      page.drawLine({
+        start: { x: MARGIN_X, y },
+        end: { x: A4_W - MARGIN_X, y },
+        thickness: 0.7,
+        color: RULE_LIGHT,
+      });
+      y -= 18;
     }
 
-    if (inCodeBlock) flushCodeBlock();
+    const parsed = parseStructuredSolution(entry.answer || '');
+    const userQ = entry.question?.trim();
+    const qPrefix = options.entries.length > 1 ? `QUESTION ${idx + 1}` : 'QUESTION';
+
+    if (parsed.isStructured) {
+      // Render QUESTION strictly FIRST from the extracted verbatim question (never placeholder user prompts!)
+      const qSection = parsed.sections.find((s) => s.kind === 'question');
+      if (qSection && qSection.lines.some((l) => l.trim().length > 0)) {
+        drawBoxSection(qPrefix, qSection.lines, {
+          bg: SURFACE_QUESTION,
+          border: BORDER_QUESTION,
+          accentBar: ACCENT_RED,
+          headingColor: ACCENT_RED,
+          fontSize: 10.6,
+          boldBody: true,
+          lineHeight: 15.8,
+        });
+      } else if (userQ && !isPlaceholderDirective(userQ)) {
+        drawBoxSection(qPrefix, userQ.split(/\r?\n/), {
+          bg: SURFACE_QUESTION,
+          border: BORDER_QUESTION,
+          accentBar: ACCENT_RED,
+          headingColor: ACCENT_RED,
+          fontSize: 10.6,
+          boldBody: true,
+          lineHeight: 15.8,
+        });
+      }
+
+      for (const sec of parsed.sections) {
+        if (sec.kind === 'question') continue;
+        if (sec.kind === 'given') {
+          drawSectionHeading('GIVEN DATA');
+          drawFlowLines(sec.lines, 10.1, 15.2);
+          y -= 9;
+        } else if (sec.kind === 'formula') {
+          drawBoxSection('FORMULA', sec.lines, {
+            bg: SURFACE_FORMULA,
+            border: BORDER_FORMULA,
+            headingColor: INK_MUTED,
+            fontSize: 10.5,
+            boldBody: true,
+            lineHeight: 15.8,
+          });
+        } else if (sec.kind === 'solution') {
+          drawSectionHeading('SOLUTION');
+          drawFlowLines(sec.lines, 10.2, 15.8);
+          y -= 10;
+        } else if (sec.kind === 'answer') {
+          drawBoxSection('FINAL ANSWER', sec.lines, {
+            bg: SURFACE_ANSWER,
+            border: BORDER_ANSWER,
+            accentBar: BORDER_ANSWER,
+            headingColor: BORDER_ANSWER,
+            fontSize: 11,
+            boldBody: true,
+            lineHeight: 16.5,
+          });
+        } else {
+          drawFlowLines(sec.lines, 10.2, 15.6);
+          y -= 6;
+        }
+      }
+    } else {
+      // Non-structured answer: omit placeholder directives like "Solve only" completely
+      if (userQ && !isPlaceholderDirective(userQ)) {
+        drawBoxSection(qPrefix, userQ.split(/\r?\n/), {
+          bg: SURFACE_QUESTION,
+          border: BORDER_QUESTION,
+          accentBar: ACCENT_RED,
+          headingColor: ACCENT_RED,
+          fontSize: 10.6,
+          boldBody: true,
+          lineHeight: 15.8,
+        });
+      }
+      const cleanedBody = stripAiBoilerplate(entry.answer || '');
+      drawFlowLines(cleanedBody.replace(/\r\n/g, '\n').split('\n'), 10.2, 15.8);
+    }
   }
 
-  // Stamp crisp Page X of Y footers across every page
-  const totalPages = pages.length;
-  pages.forEach((p, idx) => {
-    const footerText = `Page ${idx + 1} of ${totalPages}`;
-    const fw = regular.widthOfTextAtSize(footerText, 8);
-    p.drawLine({
-      start: { x: MARGIN_X, y: 36 },
-      end: { x: A4_W - MARGIN_X, y: 36 },
-      thickness: 0.4,
-      color: BORDER_LIGHT,
+  // Only show subtle page numbers when the document spans more than 1 page (no dates, no report labels)
+  if (pages.length > 1) {
+    pages.forEach((p, i) => {
+      const label = `Page ${i + 1} of ${pages.length}`;
+      const w = safeFontWidth(fonts.regular, label, 8);
+      p.drawText(label, {
+        x: A4_W - MARGIN_X - w,
+        y: 24,
+        size: 8,
+        font: fonts.regular,
+        color: INK_MUTED,
+      });
     });
-    p.drawText(dateLabel, {
-      x: MARGIN_X,
-      y: 23,
-      size: 7.5,
-      font: regular,
-      color: INK_MUTED,
-    });
-    p.drawText(footerText, {
-      x: A4_W - MARGIN_X - fw,
-      y: 23,
-      size: 8,
-      font: regular,
-      color: INK_MUTED,
-    });
-  });
+  }
 
   return doc.save();
 }

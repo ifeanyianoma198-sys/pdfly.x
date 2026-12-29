@@ -35,7 +35,8 @@ export function AiPdfPreviewModal({
   useEffect(() => {
     if (!open || !exportOptions) return;
 
-    const key = `${title}__${exportOptions.entries.length}__${exportOptions.entries[0]?.answer?.slice(0, 40) || ''}`;
+    const firstEntry = exportOptions.entries[0];
+    const key = `${title}__${exportOptions.entries.length}__${firstEntry?.question?.slice(0, 30) || ''}__${firstEntry?.answer?.length || 0}__${firstEntry?.answer?.slice(0, 60) || ''}`;
     if (lastKeyRef.current === key && pdfBytes) return;
 
     let cancelled = false;
@@ -145,7 +146,7 @@ export function AiPdfPreviewModal({
         {/* Editable Title */}
         <div className="px-5 py-3 bg-[#F9FAFB] dark:bg-[#12151B] border-b border-[#E5E7EB] dark:border-[#262B36] flex items-center gap-3 shrink-0">
           <label className="text-xs font-medium text-[#6B7280] dark:text-[#9CA3AF] whitespace-nowrap">
-            PDF Title
+            File Name
           </label>
           <input
             type="text"
