@@ -1,8 +1,12 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AlignCenter,
   AlignLeft,
   AlignRight,
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
   Bold,
   Eraser,
   FlipHorizontal2,
@@ -10,6 +14,7 @@ import {
   ImagePlus,
   Italic,
   Loader2,
+  RotateCcw,
   Sparkles,
   Trash2,
   Underline,
@@ -36,6 +41,8 @@ interface StudioPropertiesPanelProps {
   onAiRewriteText: (tone: string) => Promise<void>;
   onDelete: () => void;
   onNotify: (type: 'success' | 'error' | 'info', msg: string) => void;
+  focusSection?: string | null;
+  focusToken?: number;
 }
 
 const FILTER_PRESETS = [
@@ -67,10 +74,22 @@ export function StudioPropertiesPanel({
   onAiRewriteText,
   onDelete,
   onNotify,
+  focusSection,
+  focusToken,
 }: StudioPropertiesPanelProps) {
+  const rootRef = useRef<HTMLDivElement | null>(null);
   const [removingBg, setRemovingBg] = useState(false);
   const [bgTol, setBgTol] = useState(40);
   const [rewriting, setRewriting] = useState(false);
+  const [nudgeStep, setNudgeStep] = useState<2 | 10>(10);
+
+  useEffect(() => {
+    if (!focusSection || !rootRef.current) return;
+    const el = rootRef.current.querySelector(`[data-studio-section="${focusSection}"]`) as HTMLElement | null;
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, [focusSection, focusToken]);
 
   const handleRemoveBg = async () => {
     if (!layer.src) return;
@@ -104,11 +123,93 @@ export function StudioPropertiesPanel({
   };
 
   return (
-    <div className="space-y-4 text-xs text-gray-200">
-      {/* Common Transform & Opacity */}
-      <div className="space-y-2.5">
-        <div className="text-[11px] font-semibold uppercase tracking-wider text-gray-400">
-          Transform &amp; Opacity
+    <div ref={rootRef} className="space-y-4 text-xs text-gray-200 pb-6">
+      {/* Common Transform, Nudge & Opacity */}
+      <div data-studio-section="position" className="space-y-2.5 p-3 rounded-2xl bg-white/[0.03] border border-white/8">
+        <div className="flex items-center justify-between">
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-gray-400">
+            Position &amp; Nudge
+          </div>
+          <button
+            type="button"
+            onClick={() => setNudgeStep((s) => (s === 10 ? 2 : 10))}
+            className="px-2 h-6 rounded-full bg-white/10 hover:bg-white/15 text-[10px] font-mono text-gray-200"
+          >
+            Step: {nudgeStep}px
+          </button>
+        </div>
+        <div className="flex items-center justify-between gap-2 py-1">
+          <div className="grid grid-cols-3 gap-1 shrink-0">
+            <div />
+            <button
+              type="button"
+              onClick={() => onUpdate({ y: Math.round(layer.y - nudgeStep) }, true)}
+              className="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center active:scale-95"
+              title="Move up"
+            >
+              <ArrowUp className="w-4 h-4" />
+            </button>
+            <div />
+            <button
+              type="button"
+              onClick={() => onUpdate({ x: Math.round(layer.x - nudgeStep) }, true)}
+              className="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center active:scale-95"
+              title="Move left"
+            >
+              <ArrowLeft className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                onUpdate(
+                  {
+                    x: Math.round((canvasW - layer.width) / 2),
+                    y: Math.round((canvasH - layer.height) / 2),
+                  },
+                  true
+                )
+              }
+              className="w-9 h-9 rounded-xl bg-[#DC2626]/25 hover:bg-[#DC2626]/40 text-red-200 text-[10px] font-bold flex items-center justify-center active:scale-95"
+              title="Center on canvas"
+            >
+              Ctr
+            </button>
+            <button
+              type="button"
+              onClick={() => onUpdate({ x: Math.round(layer.x + nudgeStep) }, true)}
+              className="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center active:scale-95"
+              title="Move right"
+            >
+              <ArrowRight className="w-4 h-4" />
+            </button>
+            <div />
+            <button
+              type="button"
+              onClick={() => onUpdate({ y: Math.round(layer.y + nudgeStep) }, true)}
+              className="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center active:scale-95"
+              title="Move down"
+            >
+              <ArrowDown className="w-4 h-4" />
+            </button>
+            <div />
+          </div>
+          <div className="flex-1 space-y-1.5 text-[11px]">
+            <div className="flex justify-between px-2 py-1 rounded-lg bg-[#0B0E14] border border-white/10">
+              <span className="text-gray-400">X / Y</span>
+              <span className="font-mono text-white">{Math.round(layer.x)}, {Math.round(layer.y)}</span>
+            </div>
+            <div className="flex justify-between px-2 py-1 rounded-lg bg-[#0B0E14] border border-white/10">
+              <span className="text-gray-400">W × H</span>
+              <span className="font-mono text-white">{Math.round(layer.width)}×{Math.round(layer.height)}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => onUpdate({ rotation: 0 }, true)}
+              className="w-full h-7 rounded-lg bg-white/8 hover:bg-white/15 text-[10px] font-medium flex items-center justify-center gap-1"
+            >
+              <RotateCcw className="w-3 h-3" /> Reset angle ({Math.round(layer.rotation || 0)}°)
+            </button>
+          </div>
         </div>
         <div className="grid grid-cols-2 gap-2">
           <label className="space-y-1">
@@ -216,7 +317,7 @@ export function StudioPropertiesPanel({
 
       {/* TEXT PROPERTIES */}
       {layer.type === 'text' && layer.textStyle && (
-        <div className="space-y-3 pt-3 border-t border-white/10">
+        <div data-studio-section="font" className="space-y-3 pt-3 border-t border-white/10">
           <div className="text-[11px] font-semibold uppercase tracking-wider text-gray-400">
             Text Style
           </div>
@@ -390,7 +491,7 @@ export function StudioPropertiesPanel({
           </div>
 
           {/* Text Color */}
-          <div className="space-y-1.5">
+          <div data-studio-section="color" className="space-y-1.5">
             <div className="flex items-center justify-between">
               <span className="text-[11px] text-gray-400">Text Color</span>
               <input
@@ -517,7 +618,7 @@ export function StudioPropertiesPanel({
 
       {/* IMAGE PROPERTIES */}
       {layer.type === 'image' && (
-        <div className="space-y-3 pt-3 border-t border-white/10">
+        <div data-studio-section="bg" className="space-y-3 pt-3 border-t border-white/10">
           <div className="text-[11px] font-semibold uppercase tracking-wider text-gray-400">
             Image Editor
           </div>
@@ -605,8 +706,17 @@ export function StudioPropertiesPanel({
           </div>
 
           {/* Quick Filters */}
-          <div className="space-y-1.5">
-            <span className="text-[11px] text-gray-400">Filter Presets</span>
+          <div data-studio-section="filters" className="space-y-1.5">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] text-gray-400">Filter Presets</span>
+              <button
+                type="button"
+                onClick={() => onUpdate({ filters: { ...STUDIO_DEFAULT_FILTERS } }, true)}
+                className="text-[10px] text-red-300 hover:underline inline-flex items-center gap-1"
+              >
+                <RotateCcw className="w-2.5 h-2.5" /> Reset
+              </button>
+            </div>
             <div className="grid grid-cols-3 gap-1.5">
               {FILTER_PRESETS.map((p) => (
                 <button
@@ -681,7 +791,7 @@ export function StudioPropertiesPanel({
             Shape Style
           </div>
 
-          <div className="space-y-1.5">
+          <div data-studio-section="color" className="space-y-1.5">
             <div className="flex items-center justify-between">
               <span className="text-[11px] text-gray-400">Fill Color</span>
               <input

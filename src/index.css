@@ -319,6 +319,46 @@
   );
 }
 
+/* Smooth slide-up / slide-down animations for PDFLY Studio mobile bottom sheet */
+@keyframes pdflySheetSlideUp {
+  from {
+    transform: translate3d(0, 100%, 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.pdfly-sheet-enter {
+  animation: pdflySheetSlideUp 260ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes pdflySheetSlideDown {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(0, 100%, 0);
+  }
+}
+
+.pdfly-sheet-exit {
+  animation: pdflySheetSlideDown 220ms cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+
+@keyframes pdflyScrollBounce {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(3px);
+  }
+}
+
+.pdfly-scroll-bounce {
+  animation: pdflyScrollBounce 1.6s ease-in-out infinite;
+}
+
 @media print {
   .no-print {
     display: none !important;

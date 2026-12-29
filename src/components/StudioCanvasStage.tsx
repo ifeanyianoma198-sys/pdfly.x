@@ -5,6 +5,7 @@ import {
   Copy,
   Layers,
   Lock,
+  Pencil,
   RotateCw,
   Trash2,
   Unlock,
@@ -34,6 +35,7 @@ interface StudioCanvasStageProps {
   smartSnap: boolean;
   onOpenLayers: () => void;
   onFitZoom: (availableW: number, availableH: number) => void;
+  fitRequestToken?: number;
 }
 
 function getMaskCss(mask: StudioMaskShape | undefined, radius = 0): React.CSSProperties {
@@ -199,8 +201,10 @@ export function StudioCanvasStage({
   smartSnap,
   onOpenLayers,
   onFitZoom,
+  fitRequestToken,
 }: StudioCanvasStageProps) {
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const lastTapRef = useRef<{ id: string; time: number } | null>(null);
   const [editingTextId, setEditingTextId] = useState<string | null>(null);
   const [snapLines, setSnapLines] = useState<{ x: number | null; y: number | null }>({ x: null, y: null });
   const dragRef = useRef<{
@@ -219,13 +223,13 @@ export function StudioCanvasStage({
   } | null>(null);
   const pinchRef = useRef<{ dist: number; startZoom: number } | null>(null);
 
-  // Auto-fit once on mount & resize
+  // Auto-fit once on mount, resize, or explicit Fit button tap
   useEffect(() => {
     const el = stageRef.current;
     if (!el) return;
     onFitZoom(el.clientWidth, el.clientHeight);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [width, height]);
+  }, [width, height, fitRequestToken]);
 
   // Global pointer drag handler
   useEffect(() => {
@@ -407,12 +411,12 @@ export function StudioCanvasStage({
       onTouchStart={onTouchStart}
       onTouchMove={onTouchMove}
       onTouchEnd={onTouchEnd}
-      className="relative flex-1 min-w-0 min-h-0 overflow-auto bg-[#0D1017] flex items-center justify-center p-6 sm:p-10 touch-pan-x touch-pan-y"
+      className="relative flex-1 min-w-0 min-h-0 overflow-auto bg-[#0D1017] touch-pan-x touch-pan-y overscroll-contain"
     >
       {/* Subtle studio dot backdrop */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 opacity-20"
+        className="pointer-events-none fixed lg:absolute inset-0 opacity-20"
         style={{
           backgroundImage: 'radial-gradient(rgba(148,163,184,0.38) 1px, transparent 1px)',
           backgroundSize: '22px 22px',
@@ -428,11 +432,13 @@ export function StudioCanvasStage({
         }}
         title="Layers"
         aria-label="Open Layers panel"
-        className="lg:hidden absolute top-3 right-3 z-30 w-11 h-11 rounded-2xl bg-[#1A202E]/92 hover:bg-[#252D40] border border-white/15 shadow-xl flex items-center justify-center text-white backdrop-blur-md"
+        className="lg:hidden sticky top-3 float-right mr-3 z-30 w-11 h-11 rounded-2xl bg-[#1A202E]/92 hover:bg-[#252D40] border border-white/15 shadow-xl flex items-center justify-center text-white backdrop-blur-md"
       >
         <Layers className="w-5 h-5" />
       </button>
 
+      {/* Safe Scrollable Centering Wrapper (prevents top/left clipping when zoomed past 100%) */}
+      <div className="min-w-full min-h-full grid place-items-center p-7 sm:p-12 pt-16 sm:pt-14 pb-16 clear-both">
       {/* Scaled Canvas Artboard */}
       <div
         className="relative shrink-0 shadow-[0_24px_80px_rgba(0,0,0,0.65)] ring-1 ring-white/10"
@@ -524,6 +530,15 @@ export function StudioCanvasStage({
                 onClick={(e) => {
                   e.stopPropagation();
                   onSelect(layer.id);
+                  if (layer.type === 'text' && !layer.locked) {
+                    const now = Date.now();
+                    if (lastTapRef.current?.id === layer.id && now - lastTapRef.current.time < 340) {
+                      setEditingTextId(layer.id);
+                      lastTapRef.current = null;
+                    } else {
+                      lastTapRef.current = { id: layer.id, time: now };
+                    }
+                  }
                 }}
                 onDoubleClick={(e) => {
                   if (layer.type === 'text' && !layer.locked) {
@@ -681,15 +696,16 @@ export function StudioCanvasStage({
                   >
                     {!layer.locked &&
                       (['nw', 'ne', 'sw', 'se', 'n', 's', 'e', 'w'] as const).map((handle) => {
-                        const sz = Math.max(12, 14 / zoom);
+                        const sz = Math.max(14, 16 / zoom);
+                        const hitPad = Math.max(10, 12 / zoom);
                         const isCorner = handle.length === 2;
                         const style: React.CSSProperties = {
                           position: 'absolute',
-                          width: isCorner ? sz : handle === 'n' || handle === 's' ? sz * 1.9 : sz * 0.72,
-                          height: isCorner ? sz : handle === 'e' || handle === 'w' ? sz * 1.9 : sz * 0.72,
+                          width: isCorner ? sz : handle === 'n' || handle === 's' ? sz * 2.1 : sz * 0.8,
+                          height: isCorner ? sz : handle === 'e' || handle === 'w' ? sz * 2.1 : sz * 0.8,
                           borderRadius: 9999,
                           backgroundColor: '#FFFFFF',
-                          border: `${Math.max(2, 2.2 / zoom)}px solid #3B82F6`,
+                          border: `${Math.max(2, 2.4 / zoom)}px solid #3B82F6`,
                           boxShadow: '0 2px 6px rgba(0,0,0,0.35)',
                           pointerEvents: 'auto',
                           touchAction: 'none',
@@ -703,7 +719,15 @@ export function StudioCanvasStage({
                             key={handle}
                             style={style}
                             onPointerDown={(e) => startLayerDrag(e, layer, handle)}
-                          />
+                          >
+                            <div
+                              aria-hidden="true"
+                              style={{
+                                position: 'absolute',
+                                inset: -hitPad,
+                              }}
+                            />
+                          </div>
                         );
                       })}
 
@@ -735,18 +759,30 @@ export function StudioCanvasStage({
           })}
         </div>
       </div>
+      </div>
 
-      {/* Floating Quick Action Pill for Selected Layer (scaled cleanly in viewport space) */}
+      {/* Floating Quick Action Pill for Selected Layer (docked top-center so it never collides with bottom toolbar/sheet) */}
       {selectedLayer && !editingTextId && (
         <div
           onClick={(e) => e.stopPropagation()}
-          className="fixed lg:absolute bottom-[132px] lg:bottom-auto lg:top-4 left-1/2 -translate-x-1/2 z-30 flex items-center gap-0.5 px-1.5 py-1 rounded-full bg-[#191F2C]/95 border border-white/15 shadow-2xl backdrop-blur-md text-white"
+          className="fixed lg:absolute top-[68px] lg:top-3 left-1/2 -translate-x-1/2 z-30 flex items-center gap-0.5 px-1.5 py-1 rounded-full bg-[#191F2C]/95 border border-white/15 shadow-2xl backdrop-blur-md text-white max-w-[calc(100vw-116px)] overflow-x-auto"
         >
+          {selectedLayer.type === 'text' && !selectedLayer.locked && (
+            <button
+              type="button"
+              onClick={() => setEditingTextId(selectedLayer.id)}
+              title="Edit text"
+              className="inline-flex items-center gap-1 px-2.5 h-8 rounded-full bg-[#DC2626] hover:bg-[#B91C1C] text-xs font-semibold shrink-0"
+            >
+              <Pencil className="w-3.5 h-3.5" />
+              <span>Edit</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => onDuplicate(selectedLayer.id)}
             title="Duplicate"
-            className="inline-flex items-center gap-1 px-2.5 h-8 rounded-full hover:bg-white/10 text-xs font-medium"
+            className="inline-flex items-center gap-1 px-2.5 h-8 rounded-full hover:bg-white/10 text-xs font-medium shrink-0"
           >
             <Copy className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">Duplicate</span>
@@ -755,7 +791,7 @@ export function StudioCanvasStage({
             type="button"
             onClick={() => onMoveOrder(selectedLayer.id, 'forward')}
             title="Bring forward"
-            className="w-8 h-8 rounded-full hover:bg-white/10 flex items-center justify-center"
+            className="w-8 h-8 rounded-full hover:bg-white/10 flex items-center justify-center shrink-0"
           >
             <ArrowUp className="w-3.5 h-3.5" />
           </button>
@@ -763,7 +799,7 @@ export function StudioCanvasStage({
             type="button"
             onClick={() => onMoveOrder(selectedLayer.id, 'backward')}
             title="Send backward"
-            className="w-8 h-8 rounded-full hover:bg-white/10 flex items-center justify-center"
+            className="w-8 h-8 rounded-full hover:bg-white/10 flex items-center justify-center shrink-0"
           >
             <ArrowDown className="w-3.5 h-3.5" />
           </button>
@@ -771,7 +807,7 @@ export function StudioCanvasStage({
             type="button"
             onClick={() => onUpdateLayer(selectedLayer.id, { locked: !selectedLayer.locked }, true)}
             title={selectedLayer.locked ? 'Unlock' : 'Lock'}
-            className="w-8 h-8 rounded-full hover:bg-white/10 flex items-center justify-center"
+            className="w-8 h-8 rounded-full hover:bg-white/10 flex items-center justify-center shrink-0"
           >
             {selectedLayer.locked ? <Lock className="w-3.5 h-3.5 text-amber-400" /> : <Unlock className="w-3.5 h-3.5" />}
           </button>
@@ -779,7 +815,7 @@ export function StudioCanvasStage({
             type="button"
             onClick={() => onDelete(selectedLayer.id)}
             title="Delete"
-            className="w-8 h-8 rounded-full hover:bg-red-500/20 text-red-400 flex items-center justify-center"
+            className="w-8 h-8 rounded-full hover:bg-red-500/20 text-red-400 flex items-center justify-center shrink-0"
           >
             <Trash2 className="w-3.5 h-3.5" />
           </button>

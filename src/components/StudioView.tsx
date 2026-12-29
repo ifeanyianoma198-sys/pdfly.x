@@ -5,6 +5,7 @@ import {
   ArrowRight,
   ArrowUp,
   Check,
+  ChevronDown,
   Copy,
   Download,
   Eye,
@@ -115,6 +116,68 @@ interface StudioViewProps {
   onNotify: (type: 'success' | 'error' | 'info', msg: string) => void;
 }
 
+function ScrollDownPanel({
+  children,
+  className = '',
+  scrollKey,
+}: {
+  children: React.ReactNode;
+  className?: string;
+  scrollKey?: string;
+}) {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const [hasMoreBelow, setHasMoreBelow] = useState(false);
+
+  const checkScroll = useCallback(() => {
+    const el = ref.current;
+    if (!el) return;
+    setHasMoreBelow(el.scrollHeight - el.scrollTop - el.clientHeight > 18);
+  }, []);
+
+  useEffect(() => {
+    checkScroll();
+    const el = ref.current;
+    if (!el) return;
+    const id = window.setTimeout(checkScroll, 120);
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(checkScroll) : null;
+    ro?.observe(el);
+    return () => {
+      window.clearTimeout(id);
+      ro?.disconnect();
+    };
+  }, [checkScroll, scrollKey, children]);
+
+  const scrollDownMore = () => {
+    const el = ref.current;
+    if (!el) return;
+    el.scrollBy({ top: Math.max(180, el.clientHeight * 0.65), behavior: 'smooth' });
+  };
+
+  return (
+    <div className="relative flex-1 min-h-0 flex flex-col">
+      <div
+        ref={ref}
+        onScroll={checkScroll}
+        className={`flex-1 overflow-y-auto overscroll-contain ${className}`}
+      >
+        {children}
+      </div>
+      {hasMoreBelow && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-[#151A24] via-[#151A24]/85 to-transparent flex items-end justify-center pb-2 z-10">
+          <button
+            type="button"
+            onClick={scrollDownMore}
+            className="pointer-events-auto inline-flex items-center gap-1 px-3 h-7 rounded-full bg-[#1F2737]/95 hover:bg-[#293349] border border-white/15 text-[10px] font-semibold text-gray-200 shadow-lg backdrop-blur-md active:scale-95"
+          >
+            <ChevronDown className="w-3.5 h-3.5 text-[#F87171] pdfly-scroll-bounce" />
+            Scroll down
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function StudioView({
   initialProject,
   onBack,
@@ -132,6 +195,13 @@ export function StudioView({
   // Tool Panels & Toggles
   const [drawerTab, setDrawerTab] = useState<DrawerTab | null>('templates');
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
+  const [mobileSheetClosing, setMobileSheetClosing] = useState(false);
+  const [mobileSheetExpanded, setMobileSheetExpanded] = useState(false);
+  const [sheetDragY, setSheetDragY] = useState(0);
+  const sheetDragStartRef = useRef<{ y: number; active: boolean }>({ y: 0, active: false });
+  const [styleFocusSection, setStyleFocusSection] = useState<string | null>(null);
+  const [styleFocusToken, setStyleFocusToken] = useState(0);
+  const [fitRequestToken, setFitRequestToken] = useState(0);
   const [showGrid, setShowGrid] = useState(false);
   const [showRulers, setShowRulers] = useState(false);
   const [smartSnap, setSmartSnap] = useState(true);
@@ -955,12 +1025,64 @@ export function StudioView({
     [project.height, project.width]
   );
 
+  const closeMobileSheet = useCallback(() => {
+    if (!mobileSheetOpen || mobileSheetClosing) return;
+    setMobileSheetClosing(true);
+    setSheetDragY(0);
+    window.setTimeout(() => {
+      setMobileSheetOpen(false);
+      setMobileSheetClosing(false);
+      setMobileSheetExpanded(false);
+    }, 210);
+  }, [mobileSheetClosing, mobileSheetOpen]);
+
+  const openStyleSection = (section?: string) => {
+    setDrawerTab('style');
+    setMobileSheetClosing(false);
+    setSheetDragY(0);
+    setMobileSheetOpen(true);
+    if (section) {
+      setStyleFocusSection(section);
+      setStyleFocusToken((n) => n + 1);
+    }
+  };
+
   const openTab = (tab: DrawerTab) => {
     if (window.innerWidth < 1024) {
       setDrawerTab(tab);
+      setMobileSheetClosing(false);
+      setSheetDragY(0);
       setMobileSheetOpen(true);
     } else {
       setDrawerTab((prev) => (prev === tab ? null : tab));
+    }
+  };
+
+  const handleSheetHandleDown = (e: React.PointerEvent) => {
+    e.stopPropagation();
+    (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+    sheetDragStartRef.current = { y: e.clientY, active: true };
+  };
+
+  const handleSheetHandleMove = (e: React.PointerEvent) => {
+    if (!sheetDragStartRef.current.active) return;
+    const dy = e.clientY - sheetDragStartRef.current.y;
+    setSheetDragY(dy);
+  };
+
+  const handleSheetHandleUp = () => {
+    if (!sheetDragStartRef.current.active) return;
+    sheetDragStartRef.current.active = false;
+    if (sheetDragY > 72) {
+      closeMobileSheet();
+    } else if (sheetDragY < -55) {
+      setMobileSheetExpanded(true);
+      setSheetDragY(0);
+    } else if (mobileSheetExpanded && sheetDragY > 28) {
+      setMobileSheetExpanded(false);
+      setSheetDragY(0);
+    } else {
+      setSheetDragY(0);
     }
   };
 
@@ -995,6 +1117,8 @@ export function StudioView({
           onAiRewriteText={handleAiRewriteSelectedText}
           onDelete={() => deleteLayer(selectedLayer.id)}
           onNotify={onNotify}
+          focusSection={styleFocusSection}
+          focusToken={styleFocusToken}
         />
       );
     }
@@ -1885,7 +2009,9 @@ export function StudioView({
                 <X className="w-3.5 h-3.5" />
               </button>
             </div>
-            <div className="flex-1 overflow-y-auto p-3.5">{renderDrawerBody()}</div>
+            <ScrollDownPanel className="p-3.5" scrollKey={`${drawerTab}_${templateFilter}_${activePage.layers.length}`}>
+              {renderDrawerBody()}
+            </ScrollDownPanel>
           </div>
         )}
 
@@ -1908,6 +2034,7 @@ export function StudioView({
             smartSnap={smartSnap}
             onOpenLayers={() => openTab('layers')}
             onFitZoom={fitZoom}
+            fitRequestToken={fitRequestToken}
           />
 
           {/* Bottom Page Strip + Zoom Controls */}
@@ -1981,6 +2108,14 @@ export function StudioView({
               >
                 <ZoomIn className="w-3.5 h-3.5" />
               </button>
+              <button
+                type="button"
+                onClick={() => setFitRequestToken((n) => n + 1)}
+                className="px-2 h-7 rounded-lg bg-white/8 hover:bg-white/15 text-[10px] font-semibold text-gray-200 ml-0.5"
+                title="Fit poster to screen"
+              >
+                Fit
+              </button>
             </div>
           </div>
         </div>
@@ -1992,7 +2127,7 @@ export function StudioView({
               {selectedLayer ? `${selectedLayer.type} Style` : 'Canvas Info'}
             </span>
           </div>
-          <div className="flex-1 overflow-y-auto p-3.5">
+          <ScrollDownPanel className="p-3.5" scrollKey={`${selectedLayer?.id || 'none'}_${selectedLayer?.type || ''}`}>
             {selectedLayer ? (
               <StudioPropertiesPanel
                 layer={selectedLayer}
@@ -2005,6 +2140,8 @@ export function StudioView({
                 onAiRewriteText={handleAiRewriteSelectedText}
                 onDelete={() => deleteLayer(selectedLayer.id)}
                 onNotify={onNotify}
+                focusSection={styleFocusSection}
+                focusToken={styleFocusToken}
               />
             ) : (
               <div className="space-y-4 text-xs text-gray-400">
@@ -2023,7 +2160,7 @@ export function StudioView({
                 </button>
               </div>
             )}
-          </div>
+          </ScrollDownPanel>
         </aside>
       </div>
 
@@ -2033,19 +2170,66 @@ export function StudioView({
           <>
             <button
               type="button"
-              onClick={() => {
-                setDrawerTab('style');
-                setMobileSheetOpen(true);
-              }}
-              className="flex flex-col items-center justify-center min-w-[66px] h-12 rounded-xl bg-[#DC2626]/20 text-red-200 gap-0.5 shrink-0"
+              onClick={() => openStyleSection('position')}
+              className="flex flex-col items-center justify-center min-w-[60px] h-12 rounded-xl bg-[#DC2626]/20 text-red-200 gap-0.5 shrink-0"
             >
               <Sliders className="w-4 h-4" />
-              <span className="text-[10px] font-semibold">Edit Style</span>
+              <span className="text-[10px] font-semibold">Edit</span>
             </button>
+            {selectedLayer.type === 'text' && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => openStyleSection('font')}
+                  className="flex flex-col items-center justify-center min-w-[56px] h-12 rounded-xl hover:bg-white/10 text-gray-200 gap-0.5 shrink-0"
+                >
+                  <Type className="w-4 h-4" />
+                  <span className="text-[10px]">Font</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openStyleSection('color')}
+                  className="flex flex-col items-center justify-center min-w-[56px] h-12 rounded-xl hover:bg-white/10 text-gray-200 gap-0.5 shrink-0"
+                >
+                  <Palette className="w-4 h-4" />
+                  <span className="text-[10px]">Color</span>
+                </button>
+              </>
+            )}
+            {selectedLayer.type === 'image' && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => openStyleSection('bg')}
+                  className="flex flex-col items-center justify-center min-w-[56px] h-12 rounded-xl hover:bg-white/10 text-gray-200 gap-0.5 shrink-0"
+                >
+                  <ImageIcon className="w-4 h-4" />
+                  <span className="text-[10px]">BG / Crop</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openStyleSection('filters')}
+                  className="flex flex-col items-center justify-center min-w-[56px] h-12 rounded-xl hover:bg-white/10 text-gray-200 gap-0.5 shrink-0"
+                >
+                  <Sparkles className="w-4 h-4" />
+                  <span className="text-[10px]">Filters</span>
+                </button>
+              </>
+            )}
+            {selectedLayer.type === 'shape' && (
+              <button
+                type="button"
+                onClick={() => openStyleSection('color')}
+                className="flex flex-col items-center justify-center min-w-[56px] h-12 rounded-xl hover:bg-white/10 text-gray-200 gap-0.5 shrink-0"
+              >
+                <Palette className="w-4 h-4" />
+                <span className="text-[10px]">Color</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => openTab('layers')}
-              className="flex flex-col items-center justify-center min-w-[60px] h-12 rounded-xl hover:bg-white/10 text-gray-300 gap-0.5 shrink-0"
+              className="flex flex-col items-center justify-center min-w-[56px] h-12 rounded-xl hover:bg-white/10 text-gray-300 gap-0.5 shrink-0"
             >
               <Layers className="w-4 h-4" />
               <span className="text-[10px]">Layers</span>
@@ -2053,15 +2237,15 @@ export function StudioView({
             <button
               type="button"
               onClick={() => duplicateLayer(selectedLayer.id)}
-              className="flex flex-col items-center justify-center min-w-[64px] h-12 rounded-xl hover:bg-white/10 text-gray-300 gap-0.5 shrink-0"
+              className="flex flex-col items-center justify-center min-w-[60px] h-12 rounded-xl hover:bg-white/10 text-gray-300 gap-0.5 shrink-0"
             >
               <Copy className="w-4 h-4" />
-              <span className="text-[10px]">Duplicate</span>
+              <span className="text-[10px]">Copy</span>
             </button>
             <button
               type="button"
               onClick={() => deleteLayer(selectedLayer.id)}
-              className="flex flex-col items-center justify-center min-w-[60px] h-12 rounded-xl hover:bg-red-500/20 text-red-400 gap-0.5 shrink-0"
+              className="flex flex-col items-center justify-center min-w-[56px] h-12 rounded-xl hover:bg-red-500/20 text-red-400 gap-0.5 shrink-0"
             >
               <Trash2 className="w-4 h-4" />
               <span className="text-[10px]">Delete</span>
@@ -2070,18 +2254,18 @@ export function StudioView({
               type="button"
               onClick={() => {
                 setSelectedId(null);
-                setMobileSheetOpen(false);
+                closeMobileSheet();
               }}
               className="flex flex-col items-center justify-center min-w-[54px] h-12 rounded-xl hover:bg-white/10 text-gray-400 gap-0.5 shrink-0 ml-auto"
             >
-              <X className="w-4 h-4" />
+              <Check className="w-4 h-4" />
               <span className="text-[10px]">Done</span>
             </button>
           </>
         ) : (
           RAIL_ITEMS.map((item) => {
             const Icon = item.icon;
-            const active = mobileSheetOpen && drawerTab === item.id;
+            const active = mobileSheetOpen && !mobileSheetClosing && drawerTab === item.id;
             return (
               <button
                 key={item.id}
@@ -2099,25 +2283,68 @@ export function StudioView({
         )}
       </nav>
 
-      {/* Mobile Collapsible Bottom Sheet */}
+      {/* Mobile Draggable Slide-Up / Slide-Down Bottom Sheet */}
       {mobileSheetOpen && drawerTab && (
-        <div
-          className="lg:hidden fixed inset-x-0 bottom-[62px] z-40 max-h-[54dvh] flex flex-col rounded-t-3xl bg-[#151A24] border-t border-white/15 shadow-[0_-18px_50px_rgba(0,0,0,0.65)]"
-        >
-          <div className="h-11 px-4 border-b border-white/10 flex items-center justify-between shrink-0">
-            <span className="text-xs font-bold uppercase tracking-wider text-gray-200">
-              {drawerTab === 'style' && selectedLayer ? `${selectedLayer.type} Style` : drawerTab}
-            </span>
-            <button
-              type="button"
-              onClick={() => setMobileSheetOpen(false)}
-              className="w-8 h-8 rounded-full hover:bg-white/10 flex items-center justify-center"
+        <>
+          <div
+            onClick={closeMobileSheet}
+            aria-hidden="true"
+            className="lg:hidden fixed inset-0 bottom-[62px] z-30 bg-black/30 backdrop-blur-[1px]"
+          />
+          <div
+            style={{
+              height: mobileSheetExpanded ? '78dvh' : '54dvh',
+              transform: sheetDragY !== 0 ? `translate3d(0, ${Math.max(-40, sheetDragY)}px, 0)` : undefined,
+              transition: sheetDragStartRef.current.active ? 'none' : 'height 220ms cubic-bezier(0.22,1,0.36,1), transform 220ms cubic-bezier(0.22,1,0.36,1)',
+            }}
+            className={`lg:hidden fixed inset-x-0 bottom-[62px] z-40 flex flex-col rounded-t-3xl bg-[#151A24] border-t border-white/15 shadow-[0_-18px_50px_rgba(0,0,0,0.68)] ${
+              mobileSheetClosing ? 'pdfly-sheet-exit' : sheetDragY === 0 ? 'pdfly-sheet-enter' : ''
+            }`}
+          >
+            {/* Interactive Slide-Down / Expand Drag Handle */}
+            <div
+              onPointerDown={handleSheetHandleDown}
+              onPointerMove={handleSheetHandleMove}
+              onPointerUp={handleSheetHandleUp}
+              onPointerCancel={handleSheetHandleUp}
+              className="pt-2.5 pb-1 flex flex-col items-center justify-center cursor-grab active:cursor-grabbing select-none touch-none shrink-0"
+              aria-label="Drag down to slide sheet down, or up to expand"
             >
-              <X className="w-4 h-4" />
-            </button>
+              <div className="w-12 h-1.5 rounded-full bg-white/30" />
+            </div>
+
+            <div className="h-10 px-4 border-b border-white/10 flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="text-xs font-bold uppercase tracking-wider text-gray-200 truncate">
+                  {drawerTab === 'style' && selectedLayer ? `${selectedLayer.type} Style` : drawerTab}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setMobileSheetExpanded((v) => !v)}
+                  className="px-2 h-6 rounded-full bg-white/8 hover:bg-white/15 text-[10px] font-medium text-gray-300"
+                >
+                  {mobileSheetExpanded ? 'Compact' : 'Expand'}
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={closeMobileSheet}
+                aria-label="Slide down panel"
+                title="Slide down"
+                className="inline-flex items-center gap-1 px-2.5 h-8 rounded-full bg-white/8 hover:bg-white/15 text-[11px] font-semibold text-gray-200 active:scale-95"
+              >
+                <ChevronDown className="w-4 h-4" />
+                <span>Hide</span>
+              </button>
+            </div>
+            <ScrollDownPanel
+              className="p-4"
+              scrollKey={`${drawerTab}_${selectedLayer?.id || ''}_${templateFilter}_${mobileSheetExpanded}`}
+            >
+              {renderDrawerBody()}
+            </ScrollDownPanel>
           </div>
-          <div className="flex-1 overflow-y-auto p-4">{renderDrawerBody()}</div>
-        </div>
+        </>
       )}
 
       {/* FULL-SCREEN EXPORT OVERLAY */}
