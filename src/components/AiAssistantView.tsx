@@ -31,6 +31,7 @@ import type { ChatMessage, ChatMessageImage, PdfDocumentRecord } from '../types/
 import { getChatHistory, getDocumentBlob, saveChatHistory } from '../lib/indexedDb';
 import { extractPdfContextForAI, type PdfAiPageImage } from '../lib/pdfEngine';
 import { IMPORT_ACCEPT_ATTRIBUTE, importRealDocumentFile } from '../lib/documentImport';
+import { useLanguage } from '../lib/LanguageContext';
 import {
   buildEntriesFromMessages,
   formatReadableMath,
@@ -120,6 +121,7 @@ export function AiAssistantView({
   onOpenDocumentInReader,
   onNotify,
 }: AiAssistantViewProps) {
+  const { t } = useLanguage();
   const activeDocs = documents.filter((d) => !d.trashed && d.hasBlob !== false);
   const [selectedDocId, setSelectedDocId] = useState<string>(initialDocId || '');
   const [docTitle, setDocTitle] = useState('');
@@ -580,7 +582,7 @@ export function AiAssistantView({
           </div>
           <div className="min-w-0">
             <h1 className="text-base sm:text-lg font-semibold leading-tight tracking-tight text-[#111827] dark:text-[#F9FAFB]">
-              PDFLY AI
+              {t.aiTitle}
             </h1>
             <p className="text-xs text-[#6B7280] dark:text-[#9CA3AF] truncate">
               Your intelligent document & study assistant
@@ -1088,7 +1090,7 @@ export function AiAssistantView({
                 }
               }
             }}
-            placeholder="Ask PDFLY anything or attach a photo / PDF..."
+            placeholder={t.aiPlaceholder}
             className="w-full resize-none bg-transparent text-sm text-[#111827] dark:text-[#F9FAFB] placeholder:text-[#9CA3AF] focus:outline-none leading-relaxed max-h-[120px]"
           />
 

@@ -22,6 +22,7 @@ import type { PdfDocumentRecord, PdfFolder } from '../types/pdf';
 import { formatBytes, formatRelativeDate, getDocumentBlob } from '../lib/indexedDb';
 import { downloadBytes, shareOrDownloadFile } from '../lib/pdfEngine';
 import { createZipBlob } from '../lib/pdfConverters';
+import { useLanguage } from '../lib/LanguageContext';
 import { PdfFileIcon } from './PdfLogo';
 
 interface FilesViewProps {
@@ -57,6 +58,7 @@ export function FilesView({
   onDeleteFolder,
   onNotify,
 }: FilesViewProps) {
+  const { t } = useLanguage();
   const [scope, setScope] = useState<'all' | 'starred' | 'trash' | string>('all');
   const [search, setSearch] = useState('');
   const [sortBy, setSortBy] = useState<'date' | 'name' | 'size'>('date');
@@ -143,7 +145,7 @@ export function FilesView({
     <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6 animate-pdfly-in">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight">Files</h1>
+          <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight">{t.filesTitle}</h1>
           <p className="text-sm text-[#5B6472] dark:text-[#94A3B8] mt-1">
             Organize documents into folders, manage selections, and restore deleted files.
           </p>
@@ -154,21 +156,21 @@ export function FilesView({
             className="inline-flex items-center gap-2 px-3.5 py-2.5 min-h-[44px] text-sm font-medium bg-white dark:bg-[#121620] border border-[#E4E7EC] dark:border-[#252C3B] hover:bg-[#F1F3F6] dark:hover:bg-[#191F2C] rounded-lg whitespace-nowrap"
           >
             <FolderPlus className="w-4 h-4" />
-            New Folder
+            {t.newFolder}
           </button>
           <button
             onClick={onImportFolderClick}
             className="inline-flex items-center gap-2 px-3.5 py-2.5 min-h-[44px] text-sm font-medium bg-white dark:bg-[#121620] border border-[#E4E7EC] dark:border-[#252C3B] hover:border-[#DC2626]/50 hover:bg-red-50/40 dark:hover:bg-red-950/20 rounded-lg whitespace-nowrap"
           >
             <FolderInput className="w-4 h-4 text-[#DC2626]" />
-            Import Folder
+            {t.importFolder}
           </button>
           <button
             onClick={onImportClick}
             className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-sm font-medium bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-lg whitespace-nowrap"
           >
             <Upload className="w-4 h-4" />
-            Import Files
+            {t.importDocument}
           </button>
         </div>
       </div>
@@ -208,9 +210,9 @@ export function FilesView({
       {/* Folder & Scope Filter Bar */}
       <div className="flex items-center gap-2 overflow-x-auto pb-1">
         {[
-          { id: 'all', label: 'All Files', icon: FileText },
-          { id: 'starred', label: 'Starred', icon: Star },
-          { id: 'trash', label: `Recently Deleted${trashCount ? ` (${trashCount})` : ''}`, icon: Trash2 },
+          { id: 'all', label: t.allFiles, icon: FileText },
+          { id: 'starred', label: t.starred, icon: Star },
+          { id: 'trash', label: `${t.recentlyDeleted}${trashCount ? ` (${trashCount})` : ''}`, icon: Trash2 },
         ].map((item) => {
           const Icon = item.icon;
           return (

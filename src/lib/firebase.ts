@@ -20,6 +20,7 @@ import {
   collection,
   getDocs,
   setDoc,
+  updateDoc,
   deleteDoc,
   query,
   where,
@@ -68,8 +69,9 @@ export function handleFirestoreError(
   operationType: OperationType,
   path: string | null
 ): never {
+  const rawMessage = error instanceof Error ? error.message : String(error);
   const errInfo: FirestoreErrorInfo = {
-    error: error instanceof Error ? error.message : String(error),
+    error: rawMessage,
     authInfo: {
       userId: auth.currentUser?.uid,
       email: auth.currentUser?.email,
@@ -86,7 +88,10 @@ export function handleFirestoreError(
     path,
   };
   console.error('Firestore Error:', JSON.stringify(errInfo));
-  throw new Error(JSON.stringify(errInfo));
+  if (rawMessage.toLowerCase().includes('permission')) {
+    throw new Error('Cloud sync permission denied. Your files remain safely saved on this device.');
+  }
+  throw new Error(rawMessage || 'Cloud sync failed.');
 }
 
 let connectionTested = false;
@@ -196,21 +201,29 @@ export async function syncUserProfile(user: User, theme: 'light' | 'dark'): Prom
     const ref = doc(db, 'users', user.uid);
     const snap = await getDocFromServer(ref);
     const safeName = (user.displayName || 'PDFLY User').trim().slice(0, 120) || 'PDFLY User';
-    const payload: Record<string, unknown> = {
-      uid: user.uid,
-      displayName: safeName,
-      theme,
-      updatedAt: serverTimestamp(),
-    };
-    if (user.photoURL && user.photoURL.length <= 500) {
-      payload.photoUrl = user.photoURL;
-    }
     if (!snap.exists()) {
-      payload.createdAt = serverTimestamp();
+      const payload: Record<string, unknown> = {
+        uid: user.uid,
+        displayName: safeName,
+        theme,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+      if (user.photoURL && user.photoURL.length <= 500) {
+        payload.photoUrl = user.photoURL;
+      }
+      await setDoc(ref, payload);
     } else {
-      payload.createdAt = snap.data().createdAt || serverTimestamp();
+      const patch: Record<string, unknown> = {
+        displayName: safeName,
+        theme,
+        updatedAt: serverTimestamp(),
+      };
+      if (user.photoURL && user.photoURL.length <= 500) {
+        patch.photoUrl = user.photoURL;
+      }
+      await updateDoc(ref, patch);
     }
-    await setDoc(ref, payload);
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }
@@ -221,14 +234,28 @@ export async function pushFolderToCloud(user: User, folder: PdfFolder): Promise<
   const path = `users/${user.uid}/folders/${fid}`;
   try {
     const ref = doc(db, 'users', user.uid, 'folders', fid);
-    await setDoc(ref, {
-      ownerId: user.uid,
-      name: folder.name.trim().slice(0, 120) || 'Untitled Folder',
-      parentId: folder.parentId ? sanitizeFirestoreId(folder.parentId) : null,
-      color: (folder.color || '#DC2626').slice(0, 32),
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    const snap = await getDocFromServer(ref);
+    const safeName = folder.name.trim().slice(0, 120) || 'Untitled Folder';
+    const safeParent = folder.parentId ? sanitizeFirestoreId(folder.parentId) : null;
+    const safeColor = (folder.color || '#DC2626').slice(0, 32);
+
+    if (!snap.exists()) {
+      await setDoc(ref, {
+        ownerId: user.uid,
+        name: safeName,
+        parentId: safeParent,
+        color: safeColor,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(ref, {
+        name: safeName,
+        parentId: safeParent,
+        color: safeColor,
+        updatedAt: serverTimestamp(),
+      });
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }
@@ -249,15 +276,14 @@ export async function pushDocumentMetaToCloud(user: User, docRec: PdfDocumentRec
   const path = `users/${user.uid}/documents/${did}`;
   try {
     const ref = doc(db, 'users', user.uid, 'documents', did);
+    const snap = await getDocFromServer(ref);
     const bookmarks = Array.isArray(docRec.bookmarks)
       ? docRec.bookmarks.filter((n) => Number.isInteger(n) && n >= 1 && n <= 50000).slice(0, 200)
       : [];
     const lastPage = Math.max(1, Math.min(50000, Math.round(docRec.lastPage || 1)));
     const pageCount = Math.max(0, Math.min(50000, Math.round(docRec.pageCount || 0)));
     const sizeBytes = Math.max(0, Math.min(524288000, Math.round(docRec.sizeBytes || 0)));
-
-    await setDoc(ref, {
-      ownerId: user.uid,
+    const common = {
       title: (docRec.title || docRec.fileName || 'Untitled PDF').trim().slice(0, 200),
       fileName: (docRec.fileName || 'document.pdf').trim().slice(0, 220),
       folderId: docRec.folderId ? sanitizeFirestoreId(docRec.folderId) : null,
@@ -268,9 +294,18 @@ export async function pushDocumentMetaToCloud(user: User, docRec: PdfDocumentRec
       lastPage,
       bookmarks,
       lastOpenedAt: docRec.lastOpenedAt ? Timestamp.fromMillis(docRec.lastOpenedAt) : null,
-      createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
-    });
+    };
+
+    if (!snap.exists()) {
+      await setDoc(ref, {
+        ownerId: user.uid,
+        ...common,
+        createdAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(ref, common);
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }

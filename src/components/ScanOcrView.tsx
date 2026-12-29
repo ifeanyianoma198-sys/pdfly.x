@@ -28,6 +28,7 @@ import {
 } from '../lib/pdfTools';
 import { createZipBlob } from '../lib/pdfConverters';
 import { downloadBytes } from '../lib/pdfEngine';
+import { useLanguage } from '../lib/LanguageContext';
 import {
   detectQuadCorners,
   detectQuadCornersFromCanvas,
@@ -138,6 +139,7 @@ async function ensureJpegBytes(dataUrl: string): Promise<Uint8Array> {
 }
 
 export function ScanOcrView({ onSaveNewPdf, onOpenDocumentInReader, onNotify }: ScanOcrViewProps) {
+  const { t } = useLanguage();
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraError, setCameraError] = useState('');
   const [pages, setPages] = useState<ScannedPage[]>([]);
@@ -688,9 +690,9 @@ export function ScanOcrView({ onSaveNewPdf, onOpenDocumentInReader, onNotify }: 
     >
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight">Document Scanner</h1>
+          <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight">{t.scanTitle}</h1>
           <p className="text-sm text-[#5B6472] dark:text-[#94A3B8] mt-1">
-            Auto edge detection, perspective straightening, shadow removal, filters, OCR, and PDF/JPG export.
+            {t.scanSubtitle}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -700,7 +702,7 @@ export function ScanOcrView({ onSaveNewPdf, onOpenDocumentInReader, onNotify }: 
               className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-sm font-semibold bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-xl whitespace-nowrap"
             >
               <Camera className="w-4 h-4" />
-              Open Camera
+              {t.takePhoto}
             </button>
           ) : (
             <button

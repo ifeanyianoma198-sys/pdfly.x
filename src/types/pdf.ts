@@ -25,7 +25,8 @@ export type ToolId =
   | 'unlock'
   | 'sign'
   | 'redact'
-  | 'batch';
+  | 'batch'
+  | 'qr-scanner';
 
 export interface PdfFolder {
   id: string;

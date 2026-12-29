@@ -17,11 +17,14 @@ import {
   LayoutGrid,
   List as ListIcon,
   Command,
+  QrCode,
 } from 'lucide-react';
 import type { NavSection, PdfDocumentRecord, ToolId } from '../types/pdf';
 import { formatBytes, formatRelativeDate } from '../lib/indexedDb';
+import { useLanguage } from '../lib/LanguageContext';
 import { PdfFileIcon } from './PdfLogo';
 import { PWAInstallButton } from './PWAInstallButton';
+import { CreateStudioSection } from './CreateStudioSection';
 
 interface HomeDashboardProps {
   documents: PdfDocumentRecord[];
@@ -37,6 +40,9 @@ interface HomeDashboardProps {
   onNavigate: (section: NavSection) => void;
   onOpenTool: (toolId: ToolId) => void;
   onAskAi: (doc: PdfDocumentRecord) => void;
+  onSaveNewPdf: (title: string, bytes: Uint8Array, source: 'created') => Promise<void>;
+  onAskAiWithPrompt: (prompt: string) => void;
+  onNotify: (type: 'success' | 'error' | 'info', msg: string) => void;
 }
 
 const QUICK_TOOLS: Array<{
@@ -45,6 +51,7 @@ const QUICK_TOOLS: Array<{
   desc: string;
   icon: typeof Layers;
 }> = [
+  { id: 'qr-scanner', label: 'QR Scanner', desc: 'Scan & create codes', icon: QrCode },
   { id: 'merge', label: 'Merge PDF', desc: 'Combine files', icon: Layers },
   { id: 'split', label: 'Split PDF', desc: 'Extract ranges', icon: Scissors },
   { id: 'compress', label: 'Compress', desc: 'Shrink file size', icon: Minimize2 },
@@ -52,13 +59,6 @@ const QUICK_TOOLS: Array<{
   { id: 'protect', label: 'Protect PDF', desc: 'AES-256 lock', icon: Lock },
   { id: 'scan', label: 'Scan & OCR', desc: 'Searchable PDF', icon: ScanLine },
 ];
-
-function getGreeting(): string {
-  const h = new Date().getHours();
-  if (h < 12) return 'Good morning';
-  if (h < 18) return 'Good afternoon';
-  return 'Good evening';
-}
 
 export function HomeDashboard({
   documents,
@@ -74,10 +74,21 @@ export function HomeDashboard({
   onNavigate,
   onOpenTool,
   onAskAi,
+  onSaveNewPdf,
+  onAskAiWithPrompt,
+  onNotify,
 }: HomeDashboardProps) {
+  const { t } = useLanguage();
   const [search, setSearch] = useState('');
   const [tab, setTab] = useState<'recent' | 'opened' | 'starred'>('recent');
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
+
+  const greeting = (() => {
+    const h = new Date().getHours();
+    if (h < 12) return t.greetingMorning;
+    if (h < 18) return t.greetingAfternoon;
+    return t.greetingEvening;
+  })();
 
   const activeDocs = useMemo(() => documents.filter((d) => !d.trashed), [documents]);
   const starredCount = useMemo(() => activeDocs.filter((d) => d.starred).length, [activeDocs]);
@@ -124,10 +135,10 @@ export function HomeDashboard({
         <div className="relative z-10 flex flex-col justify-between gap-5 max-w-xl">
           <div className="space-y-2">
             <h1 className="text-2xl sm:text-[32px] font-semibold tracking-tight text-[#111827] dark:text-[#F9FAFB] leading-[1.15]">
-              {getGreeting()}, your PDF desk is ready.
+              {greeting}, {t.heroTitleSuffix}
             </h1>
             <p className="text-sm text-[#4B5563] dark:text-[#9CA3AF] leading-relaxed">
-              Open, edit, sign, convert, scan, and chat with your documents. Drag any PDF, Word/Excel/image file, or folder onto this window to import.
+              {t.heroSubtitle}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
@@ -136,21 +147,21 @@ export function HomeDashboard({
               className="btn-tactile inline-flex items-center justify-center gap-2 px-5 py-2.5 min-h-[44px] text-sm font-semibold bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-xl shadow-[0_6px_16px_-6px_rgba(220,38,38,0.6)] whitespace-nowrap shrink-0"
             >
               <Upload className="w-4 h-4" />
-              Import Document
+              {t.importDocument}
             </button>
             <button
               onClick={onImportFolderClick}
               className="btn-tactile inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-sm font-medium bg-[#F9FAFB] dark:bg-[#1E232D] hover:bg-red-50/60 dark:hover:bg-red-950/25 border border-[#E5E7EB] dark:border-[#2F3646] text-[#111827] dark:text-[#F3F4F6] rounded-xl whitespace-nowrap shrink-0"
             >
               <FolderUp className="w-4 h-4 text-[#DC2626]" />
-              Import Folder
+              {t.importFolder}
             </button>
             <button
               onClick={onCreateClick}
               className="btn-tactile inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-sm font-medium bg-[#F9FAFB] dark:bg-[#1E232D] hover:bg-gray-100 dark:hover:bg-[#262C38] border border-[#E5E7EB] dark:border-[#2F3646] text-[#111827] dark:text-[#F3F4F6] rounded-xl whitespace-nowrap shrink-0"
             >
               <FilePlus2 className="w-4 h-4 text-[#DC2626]" />
-              Create PDF
+              {t.createPdf}
             </button>
             <PWAInstallButton variant="banner" />
           </div>
@@ -165,7 +176,7 @@ export function HomeDashboard({
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search documents by title or filename..."
+            placeholder={t.searchDocsPlaceholder}
             className="w-full pl-10 pr-4 py-2.5 min-h-[46px] text-sm bg-white dark:bg-[#161920] border border-[#E5E7EB] dark:border-[#262B36] rounded-xl surface-card focus:outline-none focus:ring-2 focus:ring-[#DC2626]/20 focus:border-[#DC2626] transition-all"
           />
         </div>
@@ -175,7 +186,7 @@ export function HomeDashboard({
           title="Open quick command palette"
         >
           <Command className="w-3.5 h-3.5" />
-          Commands
+          {t.commands}
           <kbd className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[#F3F4F6] dark:bg-[#232833]">
             ⌘K
           </kbd>
@@ -185,26 +196,26 @@ export function HomeDashboard({
       {/* Real Metrics Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 bg-white dark:bg-[#161920] border border-[#E5E7EB] dark:border-[#262B36] rounded-2xl surface-card divide-y lg:divide-y-0 lg:divide-x divide-[#E5E7EB] dark:divide-[#262B36]">
         <div className="p-4 sm:p-5">
-          <div className="text-xs font-medium text-[#6B7280] dark:text-[#9CA3AF]">Documents</div>
+          <div className="text-xs font-medium text-[#6B7280] dark:text-[#9CA3AF]">{t.documents}</div>
           <div className="text-2xl sm:text-[28px] font-semibold font-display tabular-nums mt-1 leading-none">
             {activeDocs.length}
           </div>
         </div>
         <div className="p-4 sm:p-5">
-          <div className="text-xs font-medium text-[#6B7280] dark:text-[#9CA3AF]">Starred</div>
+          <div className="text-xs font-medium text-[#6B7280] dark:text-[#9CA3AF]">{t.starred}</div>
           <div className="text-2xl sm:text-[28px] font-semibold font-display tabular-nums mt-1 leading-none">
             {starredCount}
           </div>
         </div>
         <div className="p-4 sm:p-5">
-          <div className="text-xs font-medium text-[#6B7280] dark:text-[#9CA3AF]">Folders</div>
+          <div className="text-xs font-medium text-[#6B7280] dark:text-[#9CA3AF]">{t.folders}</div>
           <div className="text-2xl sm:text-[28px] font-semibold font-display tabular-nums mt-1 leading-none">
             {folderCount}
           </div>
         </div>
         <div className="p-4 sm:p-5">
           <div className="flex items-center justify-between text-xs font-medium text-[#6B7280] dark:text-[#9CA3AF]">
-            <span>Local storage</span>
+            <span>{t.localStorage}</span>
             <span className="font-mono tabular-nums">
               {usagePct < 0.1 && storageUsed > 0 ? '<0.1%' : `${usagePct.toFixed(1)}%`}
             </span>
@@ -227,16 +238,16 @@ export function HomeDashboard({
       {/* Quick Tools */}
       <section className="space-y-3.5">
         <div className="flex items-center justify-between">
-          <h2 className="text-[17px] font-semibold text-[#111827] dark:text-[#F9FAFB]">Quick Tools</h2>
+          <h2 className="text-[17px] font-semibold text-[#111827] dark:text-[#F9FAFB]">{t.quickTools}</h2>
           <button
             onClick={() => onNavigate('tools')}
             className="text-xs font-semibold text-[#DC2626] dark:text-red-400 hover:underline inline-flex items-center gap-1 whitespace-nowrap"
           >
-            All 25 tools
+            {t.allToolsLink}
             <ArrowUpRight className="w-3.5 h-3.5" />
           </button>
         </div>
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-3">
           {QUICK_TOOLS.map((tool) => {
             const Icon = tool.icon;
             return (
@@ -265,15 +276,25 @@ export function HomeDashboard({
         </div>
       </section>
 
+      {/* Create Studio: Quick actions, Templates & Prompt Bar */}
+      <CreateStudioSection
+        onCreatePdfClick={onCreateClick}
+        onOpenTool={onOpenTool}
+        onNavigate={onNavigate}
+        onSaveNewPdf={onSaveNewPdf}
+        onAskAiWithPrompt={onAskAiWithPrompt}
+        onNotify={onNotify}
+      />
+
       {/* Document Shelf */}
       <section className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-1 p-1 bg-[#EFEFEF] dark:bg-[#1F2430] rounded-xl w-fit">
             {(
               [
-                { id: 'recent', label: 'Recent' },
-                { id: 'opened', label: 'Recently Opened' },
-                { id: 'starred', label: 'Starred' },
+                { id: 'recent', label: t.recent },
+                { id: 'opened', label: t.recentlyOpened },
+                { id: 'starred', label: t.starred },
               ] as const
             ).map((item) => (
               <button
@@ -318,7 +339,7 @@ export function HomeDashboard({
               onClick={() => onNavigate('files')}
               className="text-xs font-medium text-[#4B5563] dark:text-[#9CA3AF] hover:text-[#DC2626] inline-flex items-center gap-1 whitespace-nowrap"
             >
-              All files
+              {t.allFiles}
               <ArrowUpRight className="w-3.5 h-3.5" />
             </button>
           </div>
@@ -329,18 +350,10 @@ export function HomeDashboard({
             <PdfFileIcon className="w-12 h-12 mx-auto" />
             <div>
               <h3 className="text-sm font-semibold">
-                {search
-                  ? 'No matching documents'
-                  : tab === 'starred'
-                    ? 'No starred documents yet'
-                    : tab === 'opened'
-                      ? 'No recently opened PDFs'
-                      : 'Your library is empty'}
+                {search ? t.noDocsFound : t.noDocsFound}
               </h3>
               <p className="text-xs text-[#6B7280] dark:text-[#9CA3AF] mt-1">
-                {search
-                  ? 'Try searching a different filename or title.'
-                  : 'Drag and drop a PDF anywhere, or click Import PDF to get started.'}
+                {t.heroSubtitle}
               </p>
             </div>
             {!search && tab === 'recent' && (
@@ -349,7 +362,7 @@ export function HomeDashboard({
                 className="btn-tactile inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-lg"
               >
                 <Upload className="w-3.5 h-3.5" />
-                Import PDF
+                {t.importDocument}
               </button>
             )}
           </div>

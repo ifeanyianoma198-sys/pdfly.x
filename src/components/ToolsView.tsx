@@ -31,8 +31,11 @@ import {
   ListOrdered,
   Search,
   ArrowUpRight,
+  QrCode,
 } from 'lucide-react';
 import type { PdfDocumentRecord, ToolId } from '../types/pdf';
+import { useLanguage } from '../lib/LanguageContext';
+import { QrScannerView } from './QrScannerView';
 import { getDocumentBlob } from '../lib/indexedDb';
 import { destroyPdfDoc, downloadBytes, generateThumbnailDataUrl, loadPdfJsDoc } from '../lib/pdfEngine';
 import {
@@ -63,7 +66,7 @@ import {
   createZipBlob,
 } from '../lib/pdfConverters';
 
-type Category = 'all' | 'edit' | 'convert' | 'organize' | 'security';
+type Category = 'all' | 'edit' | 'convert' | 'organize' | 'security' | 'utilities';
 
 interface ToolDef {
   id: ToolId;
@@ -106,6 +109,9 @@ const TOOL_DEFS: ToolDef[] = [
   { id: 'unlock', name: 'Remove Password', desc: 'Unlock with valid password', category: 'security', icon: Unlock },
   { id: 'sign', name: 'Sign Document', desc: 'Draw, type or upload signature', category: 'security', icon: Signature },
   { id: 'redact', name: 'Permanent Redact', desc: 'Flatten sensitive areas', category: 'security', icon: ShieldOff },
+
+  // Utilities / QR & Barcode
+  { id: 'qr-scanner', name: 'QR & Barcode Scanner', desc: 'Scan live, from PDF, or create QR codes', category: 'utilities', icon: QrCode },
 ];
 
 interface ToolsViewProps {
@@ -125,6 +131,7 @@ export function ToolsView({
   onOpenDocumentInReader,
   onNotify,
 }: ToolsViewProps) {
+  const { t } = useLanguage();
   const [category, setCategory] = useState<Category>('all');
   const [toolSearch, setToolSearch] = useState('');
   const [activeTool, setActiveTool] = useState<ToolId | null>(initialToolId);
@@ -474,6 +481,22 @@ export function ToolsView({
   });
   const currentDef = TOOL_DEFS.find((t) => t.id === activeTool);
 
+  if (activeTool === 'qr-scanner') {
+    return (
+      <QrScannerView
+        documents={documents}
+        onBack={() => {
+          setActiveTool(null);
+          setUploadedFiles([]);
+          setResultNote('');
+        }}
+        onSaveNewPdf={onSaveNewPdf}
+        onOpenDocumentInReader={onOpenDocumentInReader}
+        onNotify={onNotify}
+      />
+    );
+  }
+
   // Tool Workspace View
   if (activeTool && currentDef) {
     const isMultiFile = activeTool === 'merge' || activeTool === 'batch' || activeTool === 'images-to-pdf';
@@ -533,7 +556,7 @@ export function ToolsView({
           className="inline-flex items-center gap-1.5 text-sm font-medium text-[#5B6472] dark:text-[#94A3B8] hover:text-[#111827] dark:hover:text-[#F1F5F9]"
         >
           <ArrowLeft className="w-4 h-4" />
-          All PDF Tools
+          {t.allPdfTools}
         </button>
 
         <div className="bg-white dark:bg-[#121620] border border-[#E4E7EC] dark:border-[#252C3B] rounded-xl p-5 sm:p-6 space-y-6">
@@ -1018,10 +1041,11 @@ export function ToolsView({
   }
 
   const SECTION_GROUPS: Array<{ id: Exclude<Category, 'all'>; title: string; subtitle: string }> = [
-    { id: 'edit', title: 'Edit & Annotate', subtitle: 'Markup, numbering, and stamps' },
-    { id: 'convert', title: 'Convert Formats', subtitle: 'Seamless bi-directional conversion' },
-    { id: 'organize', title: 'Organize & Compress', subtitle: 'Restructure pages and optimize size' },
-    { id: 'security', title: 'Security & Privacy', subtitle: 'Encryption, signatures, and redaction' },
+    { id: 'utilities', title: t.catUtilities, subtitle: t.qrSubtitle },
+    { id: 'edit', title: t.catEdit, subtitle: 'Markup, numbering, and stamps' },
+    { id: 'convert', title: t.catConvert, subtitle: 'Seamless bi-directional conversion' },
+    { id: 'organize', title: t.catOrganize, subtitle: 'Restructure pages and optimize size' },
+    { id: 'security', title: t.catSecurity, subtitle: 'Encryption, signatures, and redaction' },
   ];
 
   const renderToolCard = (tool: ToolDef) => {
@@ -1052,9 +1076,9 @@ export function ToolsView({
     <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-7 animate-pdfly-in">
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight">PDF Tools</h1>
+          <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight">{t.toolsTitle}</h1>
           <p className="text-sm text-[#5B6472] dark:text-[#94A3B8] mt-1">
-            All 25 tools run directly in your browser for speed and document privacy.
+            {t.toolsSubtitle}
           </p>
         </div>
         <div className="relative w-full md:w-72">
@@ -1063,7 +1087,7 @@ export function ToolsView({
             type="search"
             value={toolSearch}
             onChange={(e) => setToolSearch(e.target.value)}
-            placeholder="Find a tool..."
+            placeholder={t.searchToolsPlaceholder}
             className="w-full pl-9 pr-3 py-2 text-sm bg-white dark:bg-[#121620] border border-[#E4E7EC] dark:border-[#252C3B] rounded-xl surface-card focus:outline-none focus:ring-2 focus:ring-[#DC2626]/25 focus:border-[#DC2626]"
           />
         </div>
@@ -1073,11 +1097,12 @@ export function ToolsView({
       <div className="flex items-center gap-1 p-1 bg-[#EAECEF] dark:bg-[#171C28] rounded-xl w-fit overflow-x-auto max-w-full">
         {(
           [
-            { id: 'all', label: 'All Tools' },
-            { id: 'edit', label: 'Edit' },
-            { id: 'convert', label: 'Convert' },
-            { id: 'organize', label: 'Organize' },
-            { id: 'security', label: 'Security' },
+            { id: 'all', label: t.allPdfTools },
+            { id: 'utilities', label: t.catUtilities },
+            { id: 'edit', label: t.catEdit },
+            { id: 'convert', label: t.catConvert },
+            { id: 'organize', label: t.catOrganize },
+            { id: 'security', label: t.catSecurity },
           ] as const
         ).map((c) => (
           <button

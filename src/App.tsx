@@ -57,6 +57,7 @@ import {
   saveLanguagePreference,
   type AppLanguageCode,
 } from './lib/i18n';
+import { LanguageContext } from './lib/LanguageContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { HomeDashboard } from './components/HomeDashboard';
 import { ToolsView } from './components/ToolsView';
@@ -710,6 +711,7 @@ export default function App() {
 
   return (
     <ErrorBoundary>
+      <LanguageContext.Provider value={{ language, t }}>
       <div
         onDragEnter={handleDragEnter}
         onDragOver={handleDragOver}
@@ -934,6 +936,15 @@ export default function App() {
                   setAiInitialExcerpt(undefined);
                   setSection('ai');
                 }}
+                onSaveNewPdf={async (title, bytes, src) => {
+                  await saveNewPdfRecord(title, bytes, src);
+                }}
+                onAskAiWithPrompt={(prompt) => {
+                  setAiInitialDocId(null);
+                  setAiInitialExcerpt(prompt);
+                  setSection('ai');
+                }}
+                onNotify={notify}
               />
             ) : section === 'tools' ? (
               <ToolsView
@@ -1164,11 +1175,11 @@ export default function App() {
         )}
 
         {/* Toast Notifications */}
-        <div className="fixed bottom-20 lg:bottom-5 right-4 z-[60] flex flex-col gap-2 max-w-xs w-full pointer-events-none no-print">
+        <div className="fixed bottom-20 lg:bottom-5 right-4 z-[60] flex flex-col gap-2 w-[min(22rem,calc(100vw-2rem))] pointer-events-none no-print">
           {toasts.map((tItem) => (
             <div
               key={tItem.id}
-              className="pointer-events-auto flex items-start gap-2.5 px-3.5 py-2.5 rounded-xl bg-white dark:bg-[#191F2C] border border-[#E4E7EC] dark:border-[#252C3B] shadow-lg text-xs animate-pdfly-in"
+              className="pointer-events-auto flex items-start gap-2.5 px-3.5 py-2.5 rounded-xl bg-white dark:bg-[#191F2C] border border-[#E4E7EC] dark:border-[#252C3B] shadow-lg text-xs overflow-hidden animate-pdfly-in"
             >
               {tItem.type === 'success' ? (
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
@@ -1177,10 +1188,12 @@ export default function App() {
               ) : (
                 <Info className="w-4 h-4 text-[#DC2626] shrink-0 mt-0.5" />
               )}
-              <span className="flex-1 leading-snug text-[#111827] dark:text-[#F1F5F9]">{tItem.message}</span>
+              <span className="flex-1 min-w-0 break-words leading-snug text-[#111827] dark:text-[#F1F5F9]">
+                {tItem.message}
+              </span>
               <button
                 onClick={() => setToasts((prev) => prev.filter((item) => item.id !== tItem.id))}
-                className="text-[#94A3B8] hover:text-[#111827] dark:hover:text-white"
+                className="text-[#94A3B8] hover:text-[#111827] dark:hover:text-white shrink-0"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -1188,6 +1201,7 @@ export default function App() {
           ))}
         </div>
       </div>
+      </LanguageContext.Provider>
     </ErrorBoundary>
   );
 }
