@@ -23,6 +23,8 @@ import type { NavSection, PdfDocumentRecord, ToolId } from '../types/pdf';
 import type { StudioProject } from '../types/studio';
 import { formatBytes, formatRelativeDate } from '../lib/indexedDb';
 import { useLanguage } from '../lib/LanguageContext';
+import { getUiPatch } from '../lib/i18nUiPatch';
+import homeHeroBg from '../assets/images/pdfly_home_hero_1798627785758.jpg';
 import { PdfFileIcon } from './PdfLogo';
 import { PWAInstallButton } from './PWAInstallButton';
 import { CreateStudioSection } from './CreateStudioSection';
@@ -81,7 +83,8 @@ export function HomeDashboard({
   onNotify,
   onOpenStudioProject,
 }: HomeDashboardProps) {
-  const { t, ext } = useLanguage();
+  const { t, ext, resolvedLanguage } = useLanguage();
+  const ui = getUiPatch(resolvedLanguage);
   const [search, setSearch] = useState('');
   const [tab, setTab] = useState<'recent' | 'opened' | 'starred'>('recent');
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
@@ -118,83 +121,96 @@ export function HomeDashboard({
   }, [activeDocs, tab, search]);
 
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-8 animate-pdfly-in">
-      {/* Crisp White & Classic PDF Red Studio Hero */}
-      <section className="relative overflow-hidden rounded-2xl bg-white dark:bg-[#161920] border border-[#E5E7EB] dark:border-[#262B36] px-6 py-7 sm:px-8 sm:py-8 surface-card">
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-3 sm:pt-5 pb-8 space-y-7 animate-pdfly-in">
+      {/* Blended Editorial Hero Header */}
+      <section className="relative overflow-hidden rounded-[26px] bg-white dark:bg-[#12151C] border border-[#E5E7EB]/80 dark:border-[#242A36] px-5 py-7 sm:px-9 sm:py-10 shadow-[0_18px_46px_-26px_rgba(17,24,39,0.2)] dark:shadow-[0_18px_46px_-24px_rgba(0,0,0,0.65)]">
+        {/* Background artwork blended smoothly into top/right surface */}
+        <img
+          src={homeHeroBg}
+          alt=""
+          aria-hidden="true"
+          className="absolute inset-0 w-full h-full object-cover object-right opacity-90 dark:opacity-35 pointer-events-none select-none scale-[1.03]"
+        />
+        {/* Light-mode atmospheric blend */}
         <div
           aria-hidden="true"
-          className="hidden md:flex items-center justify-center pointer-events-none absolute right-8 top-1/2 -translate-y-1/2 opacity-90"
-        >
-          <div className="relative w-36 h-40">
-            <div className="absolute inset-0 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200/80 dark:border-red-900/50 -rotate-6 translate-x-[-14px] translate-y-[4px]" />
-            <div className="relative w-full h-full rounded-xl bg-white dark:bg-[#1F2430] border border-[#E5E7EB] dark:border-[#2F3646] shadow-[0_14px_30px_-10px_rgba(220,38,38,0.2)] flex flex-col items-center justify-center gap-2 rotate-3">
-              <PdfFileIcon className="w-16 h-16" />
-              <div className="w-16 h-1.5 rounded-full bg-gray-100 dark:bg-gray-700" />
-              <div className="w-12 h-1.5 rounded-full bg-gray-100 dark:bg-gray-700" />
-            </div>
-          </div>
-        </div>
+          className="absolute inset-0 pointer-events-none dark:hidden bg-[linear-gradient(100deg,rgba(255,255,255,0.96)_0%,rgba(255,255,255,0.88)_42%,rgba(255,255,255,0.34)_75%,rgba(255,255,255,0.18)_100%)]"
+        />
+        <div
+          aria-hidden="true"
+          className="absolute inset-x-0 bottom-0 h-28 pointer-events-none dark:hidden bg-gradient-to-t from-white via-white/75 to-transparent"
+        />
+        {/* Dark-mode atmospheric blend */}
+        <div
+          aria-hidden="true"
+          className="hidden dark:block absolute inset-0 pointer-events-none bg-[linear-gradient(105deg,rgba(18,21,28,0.97)_0%,rgba(18,21,28,0.86)_48%,rgba(127,29,29,0.28)_100%)]"
+        />
+        <div
+          aria-hidden="true"
+          className="hidden dark:block absolute inset-x-0 bottom-0 h-28 pointer-events-none bg-gradient-to-t from-[#12151C] via-[#12151C]/70 to-transparent"
+        />
 
-        <div className="relative z-10 flex flex-col justify-between gap-5 max-w-xl">
-          <div className="space-y-2">
-            <h1 className="text-2xl sm:text-[32px] font-semibold tracking-tight text-[#111827] dark:text-[#F9FAFB] leading-[1.15]">
+        <div className="relative z-10 flex flex-col gap-6">
+          <div className="max-w-xl space-y-2.5">
+            <h1 className="text-[26px] sm:text-[36px] font-bold font-display tracking-[-0.03em] text-[#111827] dark:text-[#F9FAFB] leading-[1.12] [text-wrap:balance]">
               {greeting}, {t.heroTitleSuffix}
             </h1>
-            <p className="text-sm text-[#4B5563] dark:text-[#9CA3AF] leading-relaxed">
+            <p className="text-[14px] sm:text-[15px] text-[#374151] dark:text-[#CBD5E1] leading-relaxed">
               {t.heroSubtitle}
             </p>
           </div>
+
           <div className="flex flex-wrap items-center gap-2.5">
             <label
               htmlFor="pdfly-global-import-input"
-              className="btn-tactile inline-flex items-center justify-center gap-2 px-5 py-2.5 min-h-[44px] text-sm font-semibold bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-xl shadow-[0_6px_16px_-6px_rgba(220,38,38,0.6)] whitespace-nowrap shrink-0 cursor-pointer"
+              className="btn-tactile inline-flex items-center justify-center gap-2 px-5 py-2.5 min-h-[44px] text-sm font-semibold bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-full shadow-[0_10px_22px_-8px_rgba(220,38,38,0.65)] whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Upload className="w-4 h-4" />
               {t.importDocument}
             </label>
             <label
               htmlFor="pdfly-global-folder-input"
-              className="btn-tactile inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-sm font-medium bg-[#F9FAFB] dark:bg-[#1E232D] hover:bg-red-50/60 dark:hover:bg-red-950/25 border border-[#E5E7EB] dark:border-[#2F3646] text-[#111827] dark:text-[#F3F4F6] rounded-xl whitespace-nowrap shrink-0 cursor-pointer"
+              className="btn-tactile inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-sm font-medium bg-white/85 dark:bg-[#1E232D]/85 backdrop-blur-md hover:bg-white dark:hover:bg-[#262C38] border border-[#E5E7EB] dark:border-white/15 text-[#111827] dark:text-[#F3F4F6] rounded-full whitespace-nowrap shrink-0 cursor-pointer"
             >
               <FolderUp className="w-4 h-4 text-[#DC2626]" />
               {t.importFolder}
             </label>
             <button
               onClick={onCreateClick}
-              className="btn-tactile inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-sm font-medium bg-[#F9FAFB] dark:bg-[#1E232D] hover:bg-gray-100 dark:hover:bg-[#262C38] border border-[#E5E7EB] dark:border-[#2F3646] text-[#111827] dark:text-[#F3F4F6] rounded-xl whitespace-nowrap shrink-0"
+              className="btn-tactile inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-sm font-medium bg-white/85 dark:bg-[#1E232D]/85 backdrop-blur-md hover:bg-white dark:hover:bg-[#262C38] border border-[#E5E7EB] dark:border-white/15 text-[#111827] dark:text-[#F3F4F6] rounded-full whitespace-nowrap shrink-0"
             >
               <FilePlus2 className="w-4 h-4 text-[#DC2626]" />
               {t.createPdf}
             </button>
             <PWAInstallButton variant="banner" />
           </div>
+
+          {/* Integrated Search + Command Bar */}
+          <div className="flex items-center gap-2.5 max-w-2xl pt-1">
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 text-[#6B7280] dark:text-[#9CA3AF] absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder={t.searchDocsPlaceholder}
+                className="w-full pl-11 pr-4 py-2.5 min-h-[48px] text-sm bg-white/92 dark:bg-[#0F1218]/85 backdrop-blur-md border border-[#E5E7EB] dark:border-white/15 rounded-full shadow-sm focus:outline-none focus:ring-2 focus:ring-[#DC2626]/25 focus:border-[#DC2626] transition-all"
+              />
+            </div>
+            <button
+              onClick={onOpenCommand}
+              className="btn-tactile hidden sm:inline-flex items-center gap-2 px-4 min-h-[48px] text-xs font-medium text-[#374151] dark:text-[#CBD5E1] bg-white/90 dark:bg-[#0F1218]/85 backdrop-blur-md border border-[#E5E7EB] dark:border-white/15 hover:border-[#DC2626]/40 rounded-full whitespace-nowrap shrink-0"
+              title={t.commands}
+            >
+              <Command className="w-3.5 h-3.5" />
+              {t.commands}
+              <kbd className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[#F3F4F6] dark:bg-[#232833]">
+                ⌘K
+              </kbd>
+            </button>
+          </div>
         </div>
       </section>
-
-      {/* Search bar + Command Palette button */}
-      <div className="flex items-center gap-2.5">
-        <div className="relative flex-1">
-          <Search className="w-4 h-4 text-[#6B7280] dark:text-[#9CA3AF] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder={t.searchDocsPlaceholder}
-            className="w-full pl-10 pr-4 py-2.5 min-h-[46px] text-sm bg-white dark:bg-[#161920] border border-[#E5E7EB] dark:border-[#262B36] rounded-xl surface-card focus:outline-none focus:ring-2 focus:ring-[#DC2626]/20 focus:border-[#DC2626] transition-all"
-          />
-        </div>
-        <button
-          onClick={onOpenCommand}
-          className="btn-tactile hidden sm:inline-flex items-center gap-2 px-3.5 min-h-[46px] text-xs font-medium text-[#4B5563] dark:text-[#9CA3AF] bg-white dark:bg-[#161920] border border-[#E5E7EB] dark:border-[#262B36] hover:border-[#DC2626]/40 rounded-xl surface-card whitespace-nowrap shrink-0"
-          title="Open quick command palette"
-        >
-          <Command className="w-3.5 h-3.5" />
-          {t.commands}
-          <kbd className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[#F3F4F6] dark:bg-[#232833]">
-            ⌘K
-          </kbd>
-        </button>
-      </div>
 
       {/* Real Metrics Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 bg-white dark:bg-[#161920] border border-[#E5E7EB] dark:border-[#262B36] rounded-2xl surface-card divide-y lg:divide-y-0 lg:divide-x divide-[#E5E7EB] dark:divide-[#262B36]">
@@ -250,7 +266,7 @@ export function HomeDashboard({
             <ArrowUpRight className="w-3.5 h-3.5" />
           </button>
         </div>
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-3">
+        <div className="flex lg:grid lg:grid-cols-7 gap-3 overflow-x-auto pb-1 snap-x snap-mandatory">
           {QUICK_TOOLS.map((tool) => {
             const Icon = tool.icon;
             const localized =
@@ -273,7 +289,7 @@ export function HomeDashboard({
               <button
                 key={tool.id}
                 onClick={() => (tool.id === 'scan' ? onNavigate('scan') : onOpenTool(tool.id))}
-                className="group btn-tactile surface-card surface-card-hover text-start p-4 bg-white dark:bg-[#161920] border border-[#E5E7EB] dark:border-[#262B36] hover:border-[#DC2626]/50 dark:hover:border-red-500/50 rounded-2xl min-h-[104px] flex flex-col justify-between"
+                className="group btn-tactile surface-card surface-card-hover text-left p-4 bg-white dark:bg-[#161920] border border-[#E5E7EB] dark:border-[#262B36] hover:border-[#DC2626]/50 dark:hover:border-red-500/50 rounded-2xl min-h-[104px] min-w-[138px] lg:min-w-0 snap-start shrink-0 lg:shrink flex flex-col justify-between"
               >
                 <div className="flex items-center justify-between w-full">
                   <div className="w-9 h-9 rounded-xl bg-red-50 dark:bg-red-950/40 group-hover:bg-[#DC2626] flex items-center justify-center transition-colors">
@@ -438,7 +454,7 @@ export function HomeDashboard({
                         </h3>
                         <div className="flex items-center gap-1.5 text-xs text-[#6B7280] dark:text-[#9CA3AF] mt-0.5 tabular-nums truncate">
                           <span>
-                            {doc.pageCount || '—'} {doc.pageCount === 1 ? 'page' : 'pages'}
+                            {doc.pageCount || '—'} {doc.pageCount === 1 ? ui.pageSingle : ui.pagePlural}
                           </span>
                           <span aria-hidden="true">·</span>
                           <span className="font-mono">{formatBytes(doc.sizeBytes)}</span>

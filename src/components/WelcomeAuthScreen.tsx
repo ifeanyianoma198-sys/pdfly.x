@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { ArrowLeft, Check, Globe, Loader2, Mail, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { ArrowLeft, Check, Eye, EyeOff, Globe, Loader2, Mail, X } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import welcomeCollageImg from '../assets/images/pdfly_welcome_collage_1798545050573.jpg';
 import {
@@ -10,6 +10,7 @@ import {
 } from '../lib/firebase';
 import { getTranslations, resolveLanguageCode, type AppLanguageCode } from '../lib/i18n';
 import { getExtendedStrings } from '../lib/i18nExtras';
+import { getUiPatch, type UiPatchStrings } from '../lib/i18nUiPatch';
 import {
   TermsModal,
   hasAcceptedTerms,
@@ -82,45 +83,54 @@ function GoogleGlyph() {
   );
 }
 
-function formatAuthError(err: unknown): string {
+function formatAuthError(err: unknown, ui: UiPatchStrings): string {
   const code = (err as { code?: string })?.code || '';
   const raw = err instanceof Error ? err.message : String(err);
   const host = typeof window !== 'undefined' ? window.location.hostname : '';
   if (code === 'auth/unauthorized-domain' || raw.includes('unauthorized-domain')) {
-    return `This domain (${host}) isn't authorized yet in Firebase. In Firebase Console → Authentication → Settings → Authorized domains, add ONLY "${host}" (no https:// or trailing /).`;
+    return `Domain (${host}) is not authorized in Firebase Console → Authentication → Settings → Authorized domains.`;
   }
   if (code === 'auth/popup-blocked' || raw.includes('popup-blocked')) {
-    return 'Your browser blocked the Google sign-in popup. Please allow popups for this site or open the app in a full browser tab.';
+    return ui.authPopupBlocked;
   }
   if (code === 'auth/popup-closed-by-user' || raw.includes('popup-closed-by-user')) {
-    return 'The sign-in window was closed before finishing. Tap Continue with Google to try again.';
+    return ui.authPopupClosed;
   }
   if (code === 'auth/cancelled-popup-request' || raw.includes('cancelled-popup-request')) {
-    return 'Sign-in was interrupted. Please tap Continue with Google once and wait for the popup.';
+    return ui.authCancelledPopup;
   }
   if (code === 'auth/network-request-failed' || raw.includes('network-request-failed')) {
-    return 'Network error while connecting to Google. Check your connection and try again.';
+    return ui.authNetworkError;
   }
   if (code === 'auth/internal-error' || raw.includes('internal-error')) {
-    return 'Google sign-in hit an internal browser/cookie error. Try opening the app directly in a new tab (outside the preview frame) or disabling strict third-party cookie blocking.';
+    return ui.authInternalError;
   }
-  if (raw.includes('invalid-credential') || raw.includes('wrong-password') || raw.includes('user-not-found')) {
-    return 'Incorrect email or password. Please try again.';
+  if (
+    code === 'auth/invalid-credential' ||
+    code === 'auth/wrong-password' ||
+    code === 'auth/user-not-found' ||
+    code === 'auth/invalid-login-credentials' ||
+    raw.includes('invalid-credential') ||
+    raw.includes('INVALID_LOGIN_CREDENTIALS') ||
+    raw.includes('wrong-password') ||
+    raw.includes('user-not-found')
+  ) {
+    return ui.authInvalidCredential;
   }
-  if (raw.includes('email-already-in-use')) {
-    return 'An account already exists with this email. Try signing in instead.';
+  if (code === 'auth/email-already-in-use' || raw.includes('email-already-in-use')) {
+    return ui.authEmailInUse;
   }
-  if (raw.includes('weak-password')) {
-    return 'Password should be at least 6 characters long.';
+  if (code === 'auth/weak-password' || raw.includes('weak-password')) {
+    return ui.authWeakPassword;
   }
-  if (raw.includes('invalid-email')) {
-    return 'Please enter a valid email address.';
+  if (code === 'auth/invalid-email' || raw.includes('invalid-email')) {
+    return ui.authInvalidEmail;
   }
-  if (raw.includes('operation-not-allowed')) {
-    return 'This sign-in method is not enabled in Firebase Console → Authentication → Sign-in method.';
+  if (code === 'auth/operation-not-allowed' || raw.includes('operation-not-allowed')) {
+    return ui.authOperationNotAllowed;
   }
-  if (raw.includes('too-many-requests')) {
-    return 'Too many attempts. Please wait a moment and try again.';
+  if (code === 'auth/too-many-requests' || raw.includes('too-many-requests')) {
+    return ui.authTooManyRequests;
   }
   return raw;
 }
@@ -137,18 +147,28 @@ export function WelcomeAuthScreen({
   onOpenLanguage,
   onNotify,
 }: WelcomeAuthScreenProps) {
+  const resolvedLang = resolveLanguageCode(language);
   const t = getTranslations(language);
-  const ext = getExtendedStrings(resolveLanguageCode(language));
+  const ext = getExtendedStrings(resolvedLang);
+  const ui = getUiPatch(resolvedLang);
   const [mode, setMode] = useState<AuthScreenMode>(initialMode);
   const [busy, setBusy] = useState<'google' | 'email' | 'reset' | null>(null);
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [formError, setFormError] = useState('');
+  const [showResetHint, setShowResetHint] = useState(false);
   const [acceptedTerms, setAcceptedTerms] = useState<boolean>(() => hasAcceptedTerms());
   const [termsError, setTermsError] = useState(false);
   const [termsOpen, setTermsOpen] = useState(false);
   const [termsTab, setTermsTab] = useState<LegalDocTab>('terms');
+
+  useEffect(() => {
+    setMode(initialMode);
+    setFormError('');
+    setShowResetHint(false);
+  }, [initialMode]);
 
   const handleCloseAction = mandatory ? (onCancelMandatory || onSkip) : onSkip;
 
@@ -176,6 +196,7 @@ export function WelcomeAuthScreen({
 
   const handleGoogleSignIn = async () => {
     setFormError('');
+    setShowResetHint(false);
     if (!ensureTermsAccepted()) return;
     setBusy('google');
     try {
@@ -185,7 +206,7 @@ export function WelcomeAuthScreen({
       }
       // If null, browser is redirecting to Google Sign-In and will complete automatically on return.
     } catch (err) {
-      setFormError(formatAuthError(err));
+      setFormError(formatAuthError(err, ui));
     } finally {
       setBusy(null);
     }
@@ -194,22 +215,34 @@ export function WelcomeAuthScreen({
   const handleEmailSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError('');
-    if (!email.trim() || !password) {
+    setShowResetHint(false);
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail || !password) {
       setFormError(ext.enterEmailPasswordError);
       return;
     }
-    if (!ensureTermsAccepted()) return;
+    if (mode === 'email-signup' && !ensureTermsAccepted()) return;
     setBusy('email');
     try {
       if (mode === 'email-signup') {
-        const user = await createEmailAccount(email, password, fullName);
+        const user = await createEmailAccount(trimmedEmail, password, fullName);
         onAuthenticated(user, true);
       } else {
-        const user = await signInWithEmailAccount(email, password);
+        const user = await signInWithEmailAccount(trimmedEmail, password);
         onAuthenticated(user, false);
       }
     } catch (err) {
-      setFormError(formatAuthError(err));
+      const code = (err as { code?: string })?.code || '';
+      const raw = err instanceof Error ? err.message : String(err);
+      if (
+        code === 'auth/invalid-credential' ||
+        code === 'auth/wrong-password' ||
+        code === 'auth/user-not-found' ||
+        raw.includes('invalid-credential')
+      ) {
+        setShowResetHint(true);
+      }
+      setFormError(formatAuthError(err, ui));
     } finally {
       setBusy(null);
     }
@@ -223,10 +256,11 @@ export function WelcomeAuthScreen({
     }
     setBusy('reset');
     try {
-      await sendPasswordReset(email);
+      await sendPasswordReset(email.trim());
       onNotify('success', t.resetSent);
+      setShowResetHint(false);
     } catch (err) {
-      setFormError(formatAuthError(err));
+      setFormError(formatAuthError(err, ui));
     } finally {
       setBusy(null);
     }
@@ -414,12 +448,15 @@ export function WelcomeAuthScreen({
                 </h2>
 
                 {formError && (
-                  <div className="mb-4 px-4 py-3 rounded-xl bg-red-500/15 border border-red-400/30 text-sm text-red-200">
-                    {formError}
+                  <div className="mb-4 px-4 py-3 rounded-xl bg-red-500/15 border border-red-400/30 text-sm text-red-200 space-y-1.5">
+                    <div>{formError}</div>
+                    {showResetHint && mode === 'email-signin' && (
+                      <div className="text-xs text-red-100/85">{ui.authPasswordResetHint}</div>
+                    )}
                   </div>
                 )}
 
-                <form onSubmit={handleEmailSubmit} className="space-y-3.5">
+                <form onSubmit={handleEmailSubmit} className="space-y-3.5" noValidate>
                   {mode === 'email-signup' && (
                     <input
                       type="text"
@@ -437,18 +474,36 @@ export function WelcomeAuthScreen({
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder={t.emailPlaceholder}
                     autoComplete="email"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    inputMode="email"
                     className="w-full h-12 px-4 rounded-xl bg-[#1A1D22] border border-white/15 focus:border-[#DC2626] focus:outline-none text-white placeholder:text-[#9CA3AF] text-base"
                   />
-                  <input
-                    type="password"
-                    required
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder={t.passwordPlaceholder}
-                    autoComplete={mode === 'email-signup' ? 'new-password' : 'current-password'}
-                    className="w-full h-12 px-4 rounded-xl bg-[#1A1D22] border border-white/15 focus:border-[#DC2626] focus:outline-none text-white placeholder:text-[#9CA3AF] text-base"
-                  />
+                  <div className="relative">
+                    <input
+                      type={showPassword ? 'text' : 'password'}
+                      required
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder={t.passwordPlaceholder}
+                      autoComplete={mode === 'email-signup' ? 'new-password' : 'current-password'}
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
+                      className="w-full h-12 pl-4 pr-12 rounded-xl bg-[#1A1D22] border border-white/15 focus:border-[#DC2626] focus:outline-none text-white placeholder:text-[#9CA3AF] text-base"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((v) => !v)}
+                      aria-label={showPassword ? ui.hidePassword : ui.showPassword}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 w-9 h-9 rounded-lg hover:bg-white/10 text-[#9CA3AF] hover:text-white flex items-center justify-center transition-colors"
+                    >
+                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
 
+                  {mode === 'email-signup' && (
                   <div
                     className={`rounded-xl px-3.5 py-2.5 border transition-colors flex items-start gap-2.5 ${
                       termsError
@@ -498,6 +553,7 @@ export function WelcomeAuthScreen({
                       .
                     </p>
                   </div>
+                  )}
 
                   <button
                     type="submit"

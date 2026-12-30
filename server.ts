@@ -115,6 +115,56 @@ async function createWithFallback(
   throw lastError;
 }
 
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`${label} timed out after ${Math.round(ms / 1000)}s.`)), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
+
+async function createStudioWithFallback(
+  ai: GoogleGenAI,
+  buildParams: (model: string) => Parameters<GoogleGenAI['interactions']['create']>[0]
+): Promise<{ output_text?: string }> {
+  const attempts: Array<{ model: string; timeoutMs: number }> = [
+    { model: 'gemini-3.5-flash-lite', timeoutMs: 22_000 },
+    { model: 'gemini-helium', timeoutMs: 20_000 },
+  ];
+  let lastError: unknown;
+  for (const entry of attempts) {
+    try {
+      const result = await withTimeout(
+        ai.interactions.create({
+          ...buildParams(entry.model),
+          stream: false,
+        } as Parameters<GoogleGenAI['interactions']['create']>[0]),
+        entry.timeoutMs,
+        `Studio AI (${entry.model})`
+      );
+      return result as { output_text?: string };
+    } catch (err) {
+      lastError = err;
+      if (isAuthError(err)) throw err;
+      const isTimeout = err instanceof Error && /timed out/i.test(err.message);
+      if (isTimeout || isQuotaOrRateLimitError(err) || isModelUnavailableError(err)) {
+        console.warn(`Studio AI attempt failed (${entry.model}):`, err instanceof Error ? err.message : err);
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw lastError;
+}
+
 const AI_LANGUAGE_NAMES: Record<string, string> = {
   en: 'English',
   ar: 'Arabic',
@@ -668,7 +718,7 @@ Start immediately with the very first word visible on the page and end with the 
       const tone = typeof body.tone === 'string' ? body.tone.slice(0, 40) : 'bold';
 
       if (task === 'suggest-palette') {
-        const result = await createWithFallback(ai, 'gemini-helium', (model) => ({
+        const result = await createStudioWithFallback(ai, (model) => ({
           model,
           input: `${buildLanguageDirective(lang)}\nSuggest 4 cohesive, modern color palettes for this design: "${prompt || 'modern creative poster'}". Return valid JSON array of 4 objects with keys: name (in ${lang.name}), bgStart, bgEnd, accent, text, muted (all 6-digit hex strings).`,
           response_format: {
@@ -699,7 +749,7 @@ Start immediately with the very first word visible on the page and end with the 
       }
 
       if (task === 'rewrite-copy') {
-        const result = await createWithFallback(ai, 'gemini-helium', (model) => ({
+        const result = await createStudioWithFallback(ai, (model) => ({
           model,
           input: `${buildLanguageDirective(lang)}\nRewrite this poster/design text in a "${tone}" style in ${lang.name} so it is punchy, clear, and visually impactful. Return ONLY the rewritten text without quotes or commentary.\n\nOriginal:\n${existingText || prompt}`,
           generation_config: { thinking_level: 'minimal' as const },
@@ -710,10 +760,10 @@ Start immediately with the very first word visible on the page and end with the 
       }
 
       if (task === 'layout-tips') {
-        const result = await createWithFallback(ai, 'gemini-helium', (model) => ({
+        const result = await createStudioWithFallback(ai, (model) => ({
           model,
           input: `${buildLanguageDirective(lang)}\nGive 4 concise, actionable graphic design tips in ${lang.name} to improve this poster layout. Keep each bullet under 18 words.\n\nCanvas: ${width}x${height}\nCurrent layers summary:\n${existingText || prompt}`,
-          generation_config: { thinking_level: 'low' as const },
+          generation_config: { thinking_level: 'minimal' as const },
           store: false,
         }));
         res.json({ text: (result.output_text || '').trim() });
@@ -756,7 +806,7 @@ CRITICAL RULES:
           .filter(Boolean)
           .join('\n\n');
 
-        const result = await createWithFallback(ai, 'gemini-helium', (model) => ({
+        const result = await createStudioWithFallback(ai, (model) => ({
           model,
           system_instruction: systemPrompt,
           input: userPrompt,
@@ -867,7 +917,7 @@ CRITICAL RULES:
               required: ['summary', 'actions'],
             },
           },
-          generation_config: { thinking_level: 'low' as const },
+          generation_config: { thinking_level: 'minimal' as const },
           store: false,
         }));
 
@@ -882,7 +932,7 @@ CRITICAL RULES:
       }
 
       // generate-poster (default): returns complete editable poster structure as JSON
-      const result = await createWithFallback(ai, 'gemini-helium', (model) => ({
+      const result = await createStudioWithFallback(ai, (model) => ({
         model,
         input: `${buildLanguageDirective(lang)}
 Design a professional, eye-catching editable poster for: "${prompt || 'Creative Event Poster'}".
@@ -921,7 +971,7 @@ Return JSON with:
             required: ['title', 'bgStart', 'bgEnd', 'accent', 'textColor', 'mutedColor', 'isDark', 'kicker', 'headline', 'body', 'cta', 'footer'],
           },
         },
-        generation_config: { thinking_level: 'low' as const },
+        generation_config: { thinking_level: 'minimal' as const },
         store: false,
       }));
       const rawDesign = (result.output_text || '{}').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
@@ -930,7 +980,12 @@ Return JSON with:
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'Studio AI error.';
       console.error('Studio AI error:', msg);
-      res.status(isQuotaOrRateLimitError(error) ? 429 : 500).json({ error: msg.slice(0, 260) });
+      const isTimeout = /timed out/i.test(msg);
+      res.status(isTimeout ? 504 : isQuotaOrRateLimitError(error) ? 429 : 500).json({
+        error: isTimeout
+          ? 'The AI design service took too long to respond. Please try again.'
+          : msg.slice(0, 260),
+      });
     }
   });
 
@@ -955,11 +1010,15 @@ Return JSON with:
           ? `High-resolution editorial graphic design photo/illustration, clean centered composition, crisp lighting, NO text, NO words, NO watermarks: ${prompt}`
           : `High-resolution atmospheric graphic design poster background with clean negative space for typography overlay, cohesive lighting, NO text, NO letters, NO watermarks: ${prompt}`;
 
-      const interaction = await ai.interactions.create({
-        model: 'gemini-3.1-flash-lite-image',
-        input: styledPrompt,
-        store: false,
-      });
+      const interaction = await withTimeout(
+        ai.interactions.create({
+          model: 'gemini-3.1-flash-lite-image',
+          input: styledPrompt,
+          store: false,
+        }),
+        45_000,
+        'AI image generation'
+      );
       const outImg = interaction.output_image;
       if (!outImg?.data) {
         res.status(502).json({ error: 'No image was generated. Please try a different prompt.' });
@@ -972,14 +1031,17 @@ Return JSON with:
       console.error('Studio AI image error:', msg);
       const isQuota = isQuotaOrRateLimitError(error);
       const isForbidden = /403|permission|billing|api.?key/i.test(msg);
+      const isTimeout = /timed out/i.test(msg);
       res
-        .status(isQuota ? 429 : isForbidden ? 403 : 500)
+        .status(isTimeout ? 504 : isQuota ? 429 : isForbidden ? 403 : 500)
         .json({
-          error: isQuota
-            ? 'AI image quota reached or billing required for image generation. Try again shortly or verify your Gemini API key tier.'
-            : isForbidden
-              ? 'AI image generation requires a billing-enabled Gemini API key in Settings > Secrets.'
-              : msg.slice(0, 260),
+          error: isTimeout
+            ? 'AI image generation took too long. Please try again with a shorter prompt.'
+            : isQuota
+              ? 'AI image quota reached or billing required for image generation. Try again shortly or verify your Gemini API key tier.'
+              : isForbidden
+                ? 'AI image generation requires a billing-enabled Gemini API key in Settings > Secrets.'
+                : msg.slice(0, 260),
         });
     }
   });

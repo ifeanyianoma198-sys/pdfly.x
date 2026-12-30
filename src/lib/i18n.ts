@@ -1300,7 +1300,7 @@ export function applyDocumentLanguage(code: AppLanguageCode): void {
   if (typeof document === 'undefined') return;
   const resolved = resolveLanguageCode(code);
   document.documentElement.lang = resolved;
-  document.documentElement.dir = resolved === 'ar' ? 'rtl' : 'ltr';
+  document.documentElement.dir = 'ltr';
 }
 
 export function getTranslations(selected: AppLanguageCode): TranslationStrings {

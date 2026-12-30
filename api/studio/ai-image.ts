@@ -97,11 +97,28 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         ? `High-resolution editorial graphic design photo/illustration, clean centered composition, crisp lighting, NO text, NO words, NO watermarks: ${prompt}`
         : `High-resolution atmospheric graphic design poster background with clean negative space for typography overlay, cohesive lighting, NO text, NO letters, NO watermarks: ${prompt}`;
 
-    const interaction = await ai.interactions.create({
-      model: 'gemini-3.1-flash-lite-image',
-      input: styledPrompt,
-      store: false,
-    });
+    const interaction = await new Promise<{ output_image?: { data?: string; mime_type?: string } }>(
+      (resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('AI image generation timed out after 45s.')), 45_000);
+        ai.interactions
+          .create({
+            model: 'gemini-3.1-flash-lite-image',
+            input: styledPrompt,
+            store: false,
+            stream: false,
+          })
+          .then(
+            (r) => {
+              clearTimeout(timer);
+              resolve(r as { output_image?: { data?: string; mime_type?: string } });
+            },
+            (e) => {
+              clearTimeout(timer);
+              reject(e);
+            }
+          );
+      }
+    );
     const outImg = interaction.output_image;
     if (!outImg?.data) {
       res.status(502).json({ error: 'No image was generated. Please try a different prompt.' });
@@ -114,12 +131,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     console.error('Studio AI image error:', msg);
     const isQuota = isQuotaOrRateLimitError(error);
     const isForbidden = /403|permission|billing|api.?key/i.test(msg);
-    res.status(isQuota ? 429 : isForbidden ? 403 : 500).json({
-      error: isQuota
-        ? 'AI image quota reached or billing required for image generation. Try again shortly or verify your Gemini API key tier.'
-        : isForbidden
-          ? 'AI image generation requires a billing-enabled Gemini API key in your environment settings.'
-          : msg.slice(0, 260),
+    const isTimeout = /timed out/i.test(msg);
+    res.status(isTimeout ? 504 : isQuota ? 429 : isForbidden ? 403 : 500).json({
+      error: isTimeout
+        ? 'AI image generation took too long. Please try again with a shorter prompt.'
+        : isQuota
+          ? 'AI image quota reached or billing required for image generation. Try again shortly or verify your Gemini API key tier.'
+          : isForbidden
+            ? 'AI image generation requires a billing-enabled Gemini API key in your environment settings.'
+            : msg.slice(0, 260),
     });
   }
 }

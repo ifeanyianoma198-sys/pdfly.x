@@ -26,6 +26,7 @@ import {
 } from './TemplateStudioModal';
 import { QuickImageToolsModal } from './QuickImageToolsModal';
 import { useLanguage } from '../lib/LanguageContext';
+import { getUiPatch } from '../lib/i18nUiPatch';
 import {
   createBlankStudioProject,
   createProjectFromCatalogTemplate,
@@ -366,7 +367,8 @@ export function CreateStudioSection({
   onNotify,
   onOpenStudioProject,
 }: CreateStudioSectionProps) {
-  const { t } = useLanguage();
+  const { t, resolvedLanguage } = useLanguage();
+  const ui = getUiPatch(resolvedLanguage);
   const [actionsOpen, setActionsOpen] = useState(true);
   const [activeTab, setActiveTab] = useState<'all' | TemplateCategory>('all');
   const [showAllInAll, setShowAllInAll] = useState(false);
@@ -530,13 +532,13 @@ export function CreateStudioSection({
                 className="btn-tactile inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs font-semibold shadow-sm whitespace-nowrap"
               >
                 <PenTool className="w-3.5 h-3.5" />
-                Open Design Studio
+                {ui.openDesignStudio}
               </button>
             )}
             <button
               type="button"
               onClick={() => setActionsOpen((v) => !v)}
-              aria-label={actionsOpen ? 'Collapse quick actions' : 'Expand quick actions'}
+              aria-label={actionsOpen ? ui.showLess : ui.openDesignStudio}
               className="w-9 h-9 rounded-full bg-[#F3F4F6] dark:bg-[#232730] hover:bg-[#E5E7EB] dark:hover:bg-[#2E3442] flex items-center justify-center transition-colors shrink-0"
             >
               {actionsOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
@@ -556,15 +558,15 @@ export function CreateStudioSection({
               </div>
               <div className="min-w-0">
                 <div className="text-sm font-bold tracking-tight truncate">
-                  PDFLY Studio — Full-Screen Design Editor
+                  {ui.studioBannerTitle}
                 </div>
                 <div className="text-[11px] text-white/75 truncate">
-                  Layers, AI poster creator, background remover, multi-page artboards & print PDF export
+                  {ui.studioBannerSubtitle}
                 </div>
               </div>
             </div>
             <span className="px-3 py-1.5 rounded-lg bg-white/15 text-xs font-semibold whitespace-nowrap shrink-0">
-              Start Design
+              {ui.startDesign}
             </span>
           </button>
         )}
@@ -650,7 +652,9 @@ export function CreateStudioSection({
               onClick={() => setShowAllInAll((v) => !v)}
               className="px-4 py-2 rounded-xl text-xs font-semibold border border-[#E5E7EB] dark:border-[#2B3242] hover:border-[#DC2626] hover:text-[#DC2626] transition-colors"
             >
-              {showAllInAll ? 'Show less' : `View all ${filteredTemplates.length} templates`}
+              {showAllInAll
+                ? ui.showLess
+                : `${ui.viewAllTemplatesPrefix} ${filteredTemplates.length}${ui.viewAllTemplatesSuffix ? ` ${ui.viewAllTemplatesSuffix}` : ''}`}
             </button>
           </div>
         )}

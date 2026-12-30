@@ -77,29 +77,56 @@ function parseJsonLoose<T>(raw: string, fallback: T): T {
   return JSON.parse(cleaned) as T;
 }
 
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`${label} timed out after ${Math.round(ms / 1000)}s.`)), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
+
 async function createWithFallback(
   ai: GoogleGenAI,
   primaryModel: string,
   buildParams: (model: string) => Parameters<GoogleGenAI['interactions']['create']>[0]
 ): Promise<{ output_text?: string }> {
-  const models =
+  const models: Array<{ model: string; timeoutMs: number }> =
     primaryModel === 'gemini-3.5-flash-lite'
-      ? ['gemini-3.5-flash-lite']
-      : [primaryModel, 'gemini-3.5-flash-lite'];
+      ? [
+          { model: 'gemini-3.5-flash-lite', timeoutMs: 22_000 },
+          { model: 'gemini-helium', timeoutMs: 20_000 },
+        ]
+      : [
+          { model: primaryModel, timeoutMs: 20_000 },
+          { model: 'gemini-3.5-flash-lite', timeoutMs: 22_000 },
+        ];
 
   let lastError: unknown;
-  for (const model of models) {
+  for (const entry of models) {
     try {
-      const result = await ai.interactions.create({
-        ...buildParams(model),
-        stream: false,
-      } as Parameters<GoogleGenAI['interactions']['create']>[0]);
+      const result = await withTimeout(
+        ai.interactions.create({
+          ...buildParams(entry.model),
+          stream: false,
+        } as Parameters<GoogleGenAI['interactions']['create']>[0]),
+        entry.timeoutMs,
+        `Studio AI (${entry.model})`
+      );
       return result as { output_text?: string };
     } catch (err) {
       lastError = err;
       if (isAuthError(err)) throw err;
-      if (isQuotaOrRateLimitError(err) || isModelUnavailableError(err)) {
-        console.warn(`Studio AI attempt failed (${model}):`, err instanceof Error ? err.message : err);
+      const isTimeout = err instanceof Error && /timed out/i.test(err.message);
+      if (isTimeout || isQuotaOrRateLimitError(err) || isModelUnavailableError(err)) {
+        console.warn(`Studio AI attempt failed (${entry.model}):`, err instanceof Error ? err.message : err);
         continue;
       }
       throw err;
@@ -169,7 +196,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const tone = typeof body.tone === 'string' ? body.tone.slice(0, 40) : 'bold';
 
     if (task === 'suggest-palette') {
-      const result = await createWithFallback(ai, 'gemini-helium', (model) => ({
+      const result = await createWithFallback(ai, 'gemini-3.5-flash-lite', (model) => ({
         model,
         input: `${buildLanguageDirective(lang)}\nSuggest 4 cohesive, modern color palettes for this design: "${prompt || 'modern creative poster'}". Return valid JSON array of 4 objects with keys: name (in ${lang.name}), bgStart, bgEnd, accent, text, muted (all 6-digit hex strings).`,
         response_format: {
@@ -200,7 +227,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     if (task === 'rewrite-copy') {
-      const result = await createWithFallback(ai, 'gemini-helium', (model) => ({
+      const result = await createWithFallback(ai, 'gemini-3.5-flash-lite', (model) => ({
         model,
         input: `${buildLanguageDirective(lang)}\nRewrite this poster/design text in a "${tone}" style in ${lang.name} so it is punchy, clear, and visually impactful. Return ONLY the rewritten text without quotes or commentary.\n\nOriginal:\n${existingText || prompt}`,
         generation_config: { thinking_level: 'minimal' as const },
@@ -211,10 +238,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     if (task === 'layout-tips') {
-      const result = await createWithFallback(ai, 'gemini-helium', (model) => ({
+      const result = await createWithFallback(ai, 'gemini-3.5-flash-lite', (model) => ({
         model,
         input: `${buildLanguageDirective(lang)}\nGive 4 concise, actionable graphic design tips in ${lang.name} to improve this poster layout. Keep each bullet under 18 words.\n\nCanvas: ${width}x${height}\nCurrent layers summary:\n${existingText || prompt}`,
-        generation_config: { thinking_level: 'low' as const },
+        generation_config: { thinking_level: 'minimal' as const },
         store: false,
       }));
       res.status(200).json({ text: (result.output_text || '').trim() });
@@ -257,7 +284,7 @@ CRITICAL RULES:
         .filter(Boolean)
         .join('\n\n');
 
-      const result = await createWithFallback(ai, 'gemini-helium', (model) => ({
+      const result = await createWithFallback(ai, 'gemini-3.5-flash-lite', (model) => ({
         model,
         system_instruction: systemPrompt,
         input: userPrompt,
@@ -360,7 +387,7 @@ CRITICAL RULES:
             required: ['summary', 'actions'],
           },
         },
-        generation_config: { thinking_level: 'low' as const },
+        generation_config: { thinking_level: 'minimal' as const },
         store: false,
       }));
 
@@ -377,7 +404,7 @@ CRITICAL RULES:
     }
 
     // generate-poster (default)
-    const result = await createWithFallback(ai, 'gemini-helium', (model) => ({
+    const result = await createWithFallback(ai, 'gemini-3.5-flash-lite', (model) => ({
       model,
       input: `${buildLanguageDirective(lang)}
 Design a professional, eye-catching editable poster for: "${prompt || 'Creative Event Poster'}".
@@ -416,7 +443,7 @@ Return JSON with:
           required: ['title', 'bgStart', 'bgEnd', 'accent', 'textColor', 'mutedColor', 'isDark', 'kicker', 'headline', 'body', 'cta', 'footer'],
         },
       },
-      generation_config: { thinking_level: 'low' as const },
+      generation_config: { thinking_level: 'minimal' as const },
       store: false,
     }));
     const design = parseJsonLoose<Record<string, unknown>>(result.output_text || '{}', {});
@@ -430,6 +457,11 @@ Return JSON with:
       });
       return;
     }
-    res.status(isQuotaOrRateLimitError(error) ? 429 : 500).json({ error: msg.slice(0, 260) });
+    const isTimeout = /timed out/i.test(msg);
+    res.status(isTimeout ? 504 : isQuotaOrRateLimitError(error) ? 429 : 500).json({
+      error: isTimeout
+        ? 'The AI design service took too long to respond. Please try again.'
+        : msg.slice(0, 260),
+    });
   }
 }

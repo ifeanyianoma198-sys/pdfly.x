@@ -20,6 +20,7 @@ import {
   Lock,
   Magnet,
   Maximize2,
+  Monitor,
   MoreHorizontal,
   Palette,
   Plus,
@@ -31,6 +32,7 @@ import {
   Share2,
   Shapes,
   Sliders,
+  Smartphone,
   Sparkles,
   Trash2,
   Type,
@@ -77,6 +79,7 @@ import {
   runStudioAiAgent,
 } from '../lib/studioAiAgent';
 import { useLanguage } from '../lib/LanguageContext';
+import { getUiPatch } from '../lib/i18nUiPatch';
 import { StudioCanvasStage } from './StudioCanvasStage';
 import { StudioPropertiesPanel } from './StudioPropertiesPanel';
 
@@ -216,12 +219,35 @@ export function StudioView({
   onNotify,
 }: StudioViewProps) {
   const { ext, resolvedLanguage } = useLanguage();
+  const ui = getUiPatch(resolvedLanguage);
   const [project, setProject] = useState<StudioProject>(initialProject);
   const [historyPast, setHistoryPast] = useState<StudioProject[]>([]);
   const [historyFuture, setHistoryFuture] = useState<StudioProject[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [zoom, setZoom] = useState(0.45);
   const [saveStatus, setSaveStatus] = useState<'saved' | 'saving'>('saved');
+
+  // PC-style horizontal workspace toggle (enabled by default on landscape/tablets/desktop AND toggleable on any Android phone)
+  const [pcHorizontal, setPcHorizontal] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    return window.innerWidth >= 640 || window.innerWidth > window.innerHeight;
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onResize = () => {
+      if (window.innerWidth > window.innerHeight || window.innerWidth >= 900) {
+        setPcHorizontal(true);
+      }
+      setFitRequestToken((n) => n + 1);
+    };
+    window.addEventListener('resize', onResize);
+    window.addEventListener('orientationchange', onResize);
+    return () => {
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('orientationchange', onResize);
+    };
+  }, []);
 
   // Tool Panels & Toggles
   const [drawerTab, setDrawerTab] = useState<DrawerTab | null>('templates');
@@ -982,9 +1008,11 @@ export function StudioView({
 
   const openStyleSection = (section?: string) => {
     setDrawerTab('style');
-    setMobileSheetClosing(false);
-    setSheetDragY(0);
-    setMobileSheetOpen(true);
+    if (!pcHorizontal && window.innerWidth < 1024) {
+      setMobileSheetClosing(false);
+      setSheetDragY(0);
+      setMobileSheetOpen(true);
+    }
     if (section) {
       setStyleFocusSection(section);
       setStyleFocusToken((n) => n + 1);
@@ -992,12 +1020,13 @@ export function StudioView({
   };
 
   const openTab = (tab: DrawerTab) => {
-    if (window.innerWidth < 1024) {
+    if (!pcHorizontal && window.innerWidth < 1024) {
       setDrawerTab(tab);
       setMobileSheetClosing(false);
       setSheetDragY(0);
       setMobileSheetOpen(true);
     } else {
+      setMobileSheetOpen(false);
       setDrawerTab((prev) => (prev === tab ? null : tab));
     }
   };
@@ -1034,11 +1063,11 @@ export function StudioView({
     { id: 'templates', label: ext.studioTemplates, icon: LayoutTemplate },
     { id: 'text', label: ext.studioText, icon: Type },
     { id: 'elements', label: ext.studioElements, icon: Shapes },
-    { id: 'media', label: 'Media', icon: ImageIcon },
+    { id: 'media', label: ui.media, icon: ImageIcon },
     { id: 'background', label: ext.studioBackground, icon: Palette },
     { id: 'layers', label: ext.studioLayers, icon: Layers },
     { id: 'ai', label: ext.studioAiDesignTitle, icon: Sparkles },
-    { id: 'projects', label: 'Projects', icon: FolderOpen },
+    { id: 'projects', label: ui.projects, icon: FolderOpen },
   ];
 
   const featuredCategories = ['All', ...Array.from(new Set(STUDIO_FEATURED_TEMPLATES.map((t) => t.category)))];
@@ -1080,7 +1109,7 @@ export function StudioView({
             className="w-full h-10 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs font-semibold flex items-center justify-center gap-2"
           >
             <FilePlus2 className="w-4 h-4" />
-            New Blank Design
+            {ui.newBlankDesign}
           </button>
 
           <div className="flex gap-1.5 overflow-x-auto pb-1">
@@ -1093,7 +1122,7 @@ export function StudioView({
                   templateFilter === cat ? 'bg-white text-black' : 'bg-white/8 text-gray-300 hover:bg-white/15'
                 }`}
               >
-                {cat}
+                {cat === 'All' ? ui.allFilter : cat}
               </button>
             ))}
           </div>
@@ -1131,7 +1160,7 @@ export function StudioView({
           {templateFilter === 'All' && (
             <>
               <div className="pt-2 border-t border-white/10 text-[11px] font-semibold uppercase tracking-wider text-gray-400">
-                More Templates ({catalogTemplates.length})
+                {ui.moreTemplates} ({catalogTemplates.length})
               </div>
               <div className="grid grid-cols-2 gap-2">
                 {catalogTemplates.slice(0, 24).map((tpl) => (
@@ -1174,8 +1203,8 @@ export function StudioView({
             }}
             className="w-full h-14 rounded-xl bg-white/8 hover:bg-white/15 border border-white/10 text-left px-4 flex flex-col justify-center"
           >
-            <span className="text-lg font-extrabold leading-none">Add a heading</span>
-            <span className="text-[10px] text-gray-400 mt-1">Bold display headline</span>
+            <span className="text-lg font-extrabold leading-none">{ui.addHeading}</span>
+            <span className="text-[10px] text-gray-400 mt-1">{ui.addHeadingSub}</span>
           </button>
           <button
             type="button"
@@ -1185,7 +1214,7 @@ export function StudioView({
             }}
             className="w-full h-12 rounded-xl bg-white/8 hover:bg-white/15 border border-white/10 text-left px-4 flex items-center text-sm font-bold"
           >
-            Add a subheading
+            {ui.addSubheading}
           </button>
           <button
             type="button"
@@ -1195,7 +1224,7 @@ export function StudioView({
             }}
             className="w-full h-11 rounded-xl bg-white/8 hover:bg-white/15 border border-white/10 text-left px-4 flex items-center text-xs font-medium"
           >
-            Add body paragraph text
+            {ui.addBodyText}
           </button>
           <button
             type="button"
@@ -1205,12 +1234,12 @@ export function StudioView({
             }}
             className="w-full h-11 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-white font-bold text-xs uppercase tracking-wider"
           >
-            + Add Badge Pill Text
+            {ui.addBadgePill}
           </button>
 
           <label className="relative w-full h-10 rounded-xl border border-dashed border-white/25 hover:border-[#DC2626] flex items-center justify-center gap-2 text-xs font-medium cursor-pointer overflow-hidden">
             <Upload className="w-3.5 h-3.5 text-[#EF4444]" />
-            Upload Custom Font
+            {ui.uploadCustomFont}
             <input
               type="file"
               accept=".ttf,.otf,.woff,.woff2"
@@ -1230,7 +1259,7 @@ export function StudioView({
       return (
         <div className="space-y-4">
           <div className="text-[11px] font-semibold uppercase tracking-wider text-gray-400">
-            Shapes &amp; Elements
+            {ui.shapesElements}
           </div>
           <div className="grid grid-cols-3 gap-2">
             {SHAPE_OPTIONS.map((s) => (
@@ -1265,7 +1294,7 @@ export function StudioView({
 
           <div className="space-y-2 pt-2 border-t border-white/10">
             <div className="text-[11px] font-semibold uppercase tracking-wider text-gray-400">
-              Quick Color Accents
+              {ui.quickColorAccents}
             </div>
             <div className="grid grid-cols-6 gap-1.5">
               {STUDIO_COLOR_SWATCHES.slice(0, 12).map((c) => (
@@ -1288,7 +1317,7 @@ export function StudioView({
         <div className="space-y-3">
           <label className="relative w-full h-12 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer overflow-hidden">
             <ImageIcon className="w-4 h-4" />
-            Add Photo from Gallery
+            {ui.addPhotoGallery}
             <input
               type="file"
               accept="image/*"
@@ -1306,7 +1335,7 @@ export function StudioView({
 
           <label className="relative w-full h-12 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer overflow-hidden">
             {importing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4 text-[#EF4444]" />}
-            Import PDF or Poster Image
+            {ui.importPdfOrPoster}
             <input
               type="file"
               onChange={(e) => {
@@ -1328,11 +1357,11 @@ export function StudioView({
             className="w-full h-11 rounded-xl bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/35 text-indigo-200 text-xs font-semibold flex items-center justify-center gap-2 disabled:opacity-45"
           >
             {ocrBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <ScanText className="w-4 h-4" />}
-            Extract Editable Text (OCR)
+            {ui.extractOcrText}
           </button>
 
           <p className="text-[11px] text-gray-400 leading-relaxed">
-            Import any existing PDF to turn its words into editable layers, or import a flattened JPG/PNG poster and tap OCR to reconstruct editable text on top.
+            {ui.mediaHint}
           </p>
         </div>
       );
@@ -1952,11 +1981,28 @@ export function StudioView({
             }`}
           >
             <Check className="w-3 h-3" />
-            {saveStatus === 'saved' ? 'Saved' : 'Saving...'}
+            {saveStatus === 'saved' ? ui.saved : ui.saving}
           </span>
         </div>
 
         <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              setPcHorizontal((v) => !v);
+              setMobileSheetOpen(false);
+              window.setTimeout(() => setFitRequestToken((n) => n + 1), 80);
+            }}
+            title={pcHorizontal ? ui.phoneModeLabel : ui.pcModeLabel}
+            className={`lg:hidden inline-flex items-center gap-1 h-8 px-2.5 rounded-full text-[11px] font-semibold border transition-colors ${
+              pcHorizontal
+                ? 'bg-white/15 border-white/25 text-white'
+                : 'bg-transparent border-white/10 text-gray-300 hover:bg-white/10'
+            }`}
+          >
+            {pcHorizontal ? <Monitor className="w-3.5 h-3.5 text-[#FCA5A5]" /> : <Smartphone className="w-3.5 h-3.5" />}
+            <span className="hidden xs:inline">{pcHorizontal ? ui.pcModeLabel : ui.phoneModeLabel}</span>
+          </button>
           <button
             type="button"
             disabled={!historyPast.length}
@@ -2040,7 +2086,7 @@ export function StudioView({
                     }}
                     className="w-full h-9 px-3 rounded-xl hover:bg-white/10 flex items-center justify-between"
                   >
-                    <span className="flex items-center gap-2"><Grid3x3 className="w-3.5 h-3.5" /> Grid Overlay</span>
+                    <span className="flex items-center gap-2"><Grid3x3 className="w-3.5 h-3.5" /> {ui.gridOverlay}</span>
                     {showGrid && <Check className="w-3.5 h-3.5 text-emerald-400" />}
                   </button>
                   <button
@@ -2051,7 +2097,7 @@ export function StudioView({
                     }}
                     className="w-full h-9 px-3 rounded-xl hover:bg-white/10 flex items-center justify-between"
                   >
-                    <span className="flex items-center gap-2"><Ruler className="w-3.5 h-3.5" /> Rulers</span>
+                    <span className="flex items-center gap-2"><Ruler className="w-3.5 h-3.5" /> {ui.rulers}</span>
                     {showRulers && <Check className="w-3.5 h-3.5 text-emerald-400" />}
                   </button>
                   <button
@@ -2062,7 +2108,7 @@ export function StudioView({
                     }}
                     className="w-full h-9 px-3 rounded-xl hover:bg-white/10 flex items-center justify-between"
                   >
-                    <span className="flex items-center gap-2"><Magnet className="w-3.5 h-3.5" /> Smart Snap</span>
+                    <span className="flex items-center gap-2"><Magnet className="w-3.5 h-3.5" /> {ui.smartSnap}</span>
                     {smartSnap && <Check className="w-3.5 h-3.5 text-emerald-400" />}
                   </button>
                   <button
@@ -2073,7 +2119,7 @@ export function StudioView({
                     }}
                     className="w-full h-9 px-3 rounded-xl hover:bg-white/10 flex items-center gap-2"
                   >
-                    <Maximize2 className="w-3.5 h-3.5" /> Resize Canvas
+                    <Maximize2 className="w-3.5 h-3.5" /> {ui.resizeCanvas}
                   </button>
                 </div>
               </div>
@@ -2082,10 +2128,33 @@ export function StudioView({
         </div>
       </header>
 
-      {/* MAIN WORKSPACE ROW */}
-      <div className="flex-1 min-h-0 flex overflow-hidden relative">
-        {/* Desktop Left Icon Rail */}
-        <aside className="hidden lg:flex flex-col w-[68px] shrink-0 bg-[#12161F] border-r border-white/10 py-2 gap-1 items-center overflow-y-auto">
+      {/* Horizontal PC-Style Contextual Ribbon Bar (shown on portrait Android when not in side-rail PC view) */}
+      {!pcHorizontal && (
+        <div className="lg:hidden h-11 px-2 bg-[#151A24] border-b border-white/10 flex items-center gap-1 overflow-x-auto shrink-0">
+          {RAIL_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const active = drawerTab === item.id && mobileSheetOpen;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => openTab(item.id)}
+                className={`h-8 px-2.5 rounded-lg text-[11px] font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+                  active ? 'bg-[#DC2626] text-white' : 'bg-white/5 text-gray-300 hover:bg-white/10'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                {item.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* MAIN WORKSPACE ROW (Horizontal PC-style side-by-side layout on desktop, landscape Android, and PC View toggle) */}
+      <div className="flex-1 min-h-0 flex flex-row overflow-hidden relative">
+        {/* Left Icon Rail (always visible on PC View / landscape / desktop) */}
+        <aside className={`${pcHorizontal ? 'flex' : 'hidden lg:flex'} flex-col w-[56px] sm:w-[66px] shrink-0 bg-[#12161F] border-r border-white/10 py-2 gap-1 items-center overflow-y-auto`}>
           {RAIL_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = drawerTab === item.id;
@@ -2094,39 +2163,53 @@ export function StudioView({
                 key={item.id}
                 type="button"
                 onClick={() => openTab(item.id)}
-                className={`w-14 py-2 rounded-xl flex flex-col items-center gap-1 transition-colors ${
+                className={`w-12 sm:w-14 py-2 rounded-xl flex flex-col items-center gap-1 transition-colors ${
                   active ? 'bg-[#DC2626]/20 text-[#FCA5A5]' : 'text-gray-400 hover:text-white hover:bg-white/5'
                 }`}
               >
-                <Icon className="w-5 h-5" />
-                <span className="text-[10px] font-medium leading-none">{item.label}</span>
+                <Icon className="w-4 h-4 sm:w-5 sm:h-5" />
+                <span className="text-[9px] sm:text-[10px] font-medium leading-none truncate max-w-full px-0.5">{item.label}</span>
               </button>
             );
           })}
+          {selectedLayer && (
+            <button
+              type="button"
+              onClick={() => openStyleSection('position')}
+              className={`lg:hidden w-12 sm:w-14 py-2 rounded-xl flex flex-col items-center gap-1 transition-colors mt-1 border-t border-white/10 pt-2.5 ${
+                drawerTab === 'style' ? 'bg-[#DC2626]/20 text-[#FCA5A5]' : 'text-gray-300 hover:text-white hover:bg-white/5'
+              }`}
+            >
+              <Sliders className="w-4 h-4" />
+              <span className="text-[9px] font-medium leading-none">{ext.edit}</span>
+            </button>
+          )}
         </aside>
 
-        {/* Desktop Collapsible Tool Drawer */}
-        {drawerTab && drawerTab !== 'style' && (
-          <div className="hidden lg:flex flex-col w-[290px] shrink-0 bg-[#151A24] border-r border-white/10">
-            <div className="h-11 px-4 border-b border-white/10 flex items-center justify-between shrink-0">
-              <span className="text-xs font-bold uppercase tracking-wider text-gray-300">
-                {drawerTab}
+        {/* Collapsible Horizontal Side Tool Drawer */}
+        {drawerTab && (drawerTab !== 'style' || (pcHorizontal && selectedLayer)) && (
+          <div className={`${pcHorizontal ? 'flex' : 'hidden lg:flex'} flex-col w-[225px] sm:w-[265px] lg:w-[290px] shrink-0 bg-[#151A24] border-r border-white/10 ${drawerTab === 'style' ? 'lg:hidden' : ''}`}>
+            <div className="h-10 px-3 border-b border-white/10 flex items-center justify-between shrink-0">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-gray-300 truncate">
+                {drawerTab === 'style'
+                  ? ext.edit
+                  : RAIL_ITEMS.find((r) => r.id === drawerTab)?.label || drawerTab}
               </span>
               <button
                 type="button"
                 onClick={() => setDrawerTab(null)}
-                className="w-7 h-7 rounded-full hover:bg-white/10 flex items-center justify-center"
+                className="w-7 h-7 rounded-full hover:bg-white/10 flex items-center justify-center shrink-0"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
             </div>
-            <ScrollDownPanel className="p-3.5" scrollKey={`${drawerTab}_${templateFilter}_${activePage.layers.length}`}>
+            <ScrollDownPanel className="p-3" scrollKey={`${drawerTab}_${templateFilter}_${activePage.layers.length}`}>
               {renderDrawerBody()}
             </ScrollDownPanel>
           </div>
         )}
 
-        {/* CENTRAL CANVAS AREA (forced LTR so RTL Arabic never mirrors poster geometry) */}
+        {/* CENTRAL CANVAS AREA (always LTR upright so poster geometry never flips) */}
         <div dir="ltr" className="flex-1 min-w-0 min-h-0 flex flex-col">
           <StudioCanvasStage
             page={activePage}
@@ -2177,12 +2260,12 @@ export function StudioView({
                 onClick={addPage}
                 className="h-8 px-2.5 rounded-lg bg-white/8 hover:bg-white/15 border border-white/10 text-[11px] font-semibold inline-flex items-center gap-1 shrink-0"
               >
-                <Plus className="w-3.5 h-3.5" /> Page
+                <Plus className="w-3.5 h-3.5" /> {ui.pageLabel}
               </button>
               <button
                 type="button"
                 onClick={() => duplicatePage(activePage.id)}
-                title="Duplicate page"
+                title={ui.duplicatePage}
                 className="h-8 w-8 rounded-lg bg-white/5 hover:bg-white/15 flex items-center justify-center shrink-0"
               >
                 <Copy className="w-3.5 h-3.5" />
@@ -2191,7 +2274,7 @@ export function StudioView({
                 <button
                   type="button"
                   onClick={() => deletePage(activePage.id)}
-                  title="Delete page"
+                  title={ui.deletePage}
                   className="h-8 w-8 rounded-lg hover:bg-red-500/20 text-red-400 flex items-center justify-center shrink-0"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
@@ -2223,9 +2306,9 @@ export function StudioView({
                 type="button"
                 onClick={() => setFitRequestToken((n) => n + 1)}
                 className="px-2 h-7 rounded-lg bg-white/8 hover:bg-white/15 text-[10px] font-semibold text-gray-200 ml-0.5"
-                title="Fit poster to screen"
+                title={ui.fitPosterTitle}
               >
-                Fit
+                {ui.fit}
               </button>
             </div>
           </div>
@@ -2235,7 +2318,7 @@ export function StudioView({
         <aside className="hidden lg:flex flex-col w-[290px] shrink-0 bg-[#151A24] border-l border-white/10">
           <div className="h-11 px-4 border-b border-white/10 flex items-center justify-between shrink-0">
             <span className="text-xs font-bold uppercase tracking-wider text-gray-300">
-              {selectedLayer ? `${selectedLayer.type} Style` : 'Canvas Info'}
+              {selectedLayer ? `${selectedLayer.type} ${ext.edit}` : ui.canvasInfo}
             </span>
           </div>
           <ScrollDownPanel className="p-3.5" scrollKey={`${selectedLayer?.id || 'none'}_${selectedLayer?.type || ''}`}>
@@ -2256,18 +2339,18 @@ export function StudioView({
               />
             ) : (
               <div className="space-y-4 text-xs text-gray-400">
-                <p>Tap any element on the canvas to edit its font, colors, filters, mask, shadow, or position.</p>
+                <p>{ui.canvasTapHint}</p>
                 <div className="rounded-xl bg-white/5 border border-white/10 p-3 space-y-1.5">
-                  <div className="flex justify-between"><span>Canvas size</span><span className="font-mono text-white">{project.width}×{project.height}</span></div>
-                  <div className="flex justify-between"><span>Pages</span><span className="font-mono text-white">{project.pages.length}</span></div>
-                  <div className="flex justify-between"><span>Layers on page</span><span className="font-mono text-white">{activePage.layers.length}</span></div>
+                  <div className="flex justify-between"><span>{ui.canvasSize}</span><span className="font-mono text-white">{project.width}×{project.height}</span></div>
+                  <div className="flex justify-between"><span>{ext.studioPages}</span><span className="font-mono text-white">{project.pages.length}</span></div>
+                  <div className="flex justify-between"><span>{ui.layersOnPage}</span><span className="font-mono text-white">{activePage.layers.length}</span></div>
                 </div>
                 <button
                   type="button"
                   onClick={() => setResizeOpen(true)}
                   className="w-full h-9 rounded-xl bg-white/10 hover:bg-white/15 text-white font-semibold"
                 >
-                  Resize Canvas
+                  {ui.resizeCanvas}
                 </button>
               </div>
             )}
@@ -2275,35 +2358,35 @@ export function StudioView({
         </aside>
       </div>
 
-      {/* MOBILE BOTTOM CONTEXTUAL TOOLBAR */}
-      <nav className="lg:hidden h-[62px] px-1.5 bg-[#12161F] border-t border-white/10 flex items-center gap-1 overflow-x-auto pb-safe shrink-0">
+      {/* MOBILE BOTTOM CONTEXTUAL TOOLBAR (compact horizontal bar when layer selected OR in non-PC portrait view) */}
+      <nav className={`${pcHorizontal && !selectedLayer ? 'hidden' : 'lg:hidden'} h-[58px] px-1.5 bg-[#12161F] border-t border-white/10 flex items-center gap-1 overflow-x-auto pb-safe shrink-0`}>
         {selectedLayer ? (
           <>
             <button
               type="button"
               onClick={() => openStyleSection('position')}
-              className="flex flex-col items-center justify-center min-w-[60px] h-12 rounded-xl bg-[#DC2626]/20 text-red-200 gap-0.5 shrink-0"
+              className="flex flex-col items-center justify-center min-w-[60px] h-11 rounded-xl bg-[#DC2626]/20 text-red-200 gap-0.5 shrink-0"
             >
               <Sliders className="w-4 h-4" />
-              <span className="text-[10px] font-semibold">Edit</span>
+              <span className="text-[10px] font-semibold">{ext.edit}</span>
             </button>
             {selectedLayer.type === 'text' && (
               <>
                 <button
                   type="button"
                   onClick={() => openStyleSection('font')}
-                  className="flex flex-col items-center justify-center min-w-[56px] h-12 rounded-xl hover:bg-white/10 text-gray-200 gap-0.5 shrink-0"
+                  className="flex flex-col items-center justify-center min-w-[56px] h-11 rounded-xl hover:bg-white/10 text-gray-200 gap-0.5 shrink-0"
                 >
                   <Type className="w-4 h-4" />
-                  <span className="text-[10px]">Font</span>
+                  <span className="text-[10px]">{ui.font}</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => openStyleSection('color')}
-                  className="flex flex-col items-center justify-center min-w-[56px] h-12 rounded-xl hover:bg-white/10 text-gray-200 gap-0.5 shrink-0"
+                  className="flex flex-col items-center justify-center min-w-[56px] h-11 rounded-xl hover:bg-white/10 text-gray-200 gap-0.5 shrink-0"
                 >
                   <Palette className="w-4 h-4" />
-                  <span className="text-[10px]">Color</span>
+                  <span className="text-[10px]">{ui.color}</span>
                 </button>
               </>
             )}
@@ -2312,18 +2395,18 @@ export function StudioView({
                 <button
                   type="button"
                   onClick={() => openStyleSection('bg')}
-                  className="flex flex-col items-center justify-center min-w-[56px] h-12 rounded-xl hover:bg-white/10 text-gray-200 gap-0.5 shrink-0"
+                  className="flex flex-col items-center justify-center min-w-[58px] h-11 rounded-xl hover:bg-white/10 text-gray-200 gap-0.5 shrink-0"
                 >
                   <ImageIcon className="w-4 h-4" />
-                  <span className="text-[10px]">BG / Crop</span>
+                  <span className="text-[10px]">{ui.bgCrop}</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => openStyleSection('filters')}
-                  className="flex flex-col items-center justify-center min-w-[56px] h-12 rounded-xl hover:bg-white/10 text-gray-200 gap-0.5 shrink-0"
+                  className="flex flex-col items-center justify-center min-w-[56px] h-11 rounded-xl hover:bg-white/10 text-gray-200 gap-0.5 shrink-0"
                 >
                   <Sparkles className="w-4 h-4" />
-                  <span className="text-[10px]">Filters</span>
+                  <span className="text-[10px]">{ui.filters}</span>
                 </button>
               </>
             )}
@@ -2331,35 +2414,35 @@ export function StudioView({
               <button
                 type="button"
                 onClick={() => openStyleSection('color')}
-                className="flex flex-col items-center justify-center min-w-[56px] h-12 rounded-xl hover:bg-white/10 text-gray-200 gap-0.5 shrink-0"
+                className="flex flex-col items-center justify-center min-w-[56px] h-11 rounded-xl hover:bg-white/10 text-gray-200 gap-0.5 shrink-0"
               >
                 <Palette className="w-4 h-4" />
-                <span className="text-[10px]">Color</span>
+                <span className="text-[10px]">{ui.color}</span>
               </button>
             )}
             <button
               type="button"
               onClick={() => openTab('layers')}
-              className="flex flex-col items-center justify-center min-w-[56px] h-12 rounded-xl hover:bg-white/10 text-gray-300 gap-0.5 shrink-0"
+              className="flex flex-col items-center justify-center min-w-[56px] h-11 rounded-xl hover:bg-white/10 text-gray-300 gap-0.5 shrink-0"
             >
               <Layers className="w-4 h-4" />
-              <span className="text-[10px]">Layers</span>
+              <span className="text-[10px]">{ext.studioLayers}</span>
             </button>
             <button
               type="button"
               onClick={() => duplicateLayer(selectedLayer.id)}
-              className="flex flex-col items-center justify-center min-w-[60px] h-12 rounded-xl hover:bg-white/10 text-gray-300 gap-0.5 shrink-0"
+              className="flex flex-col items-center justify-center min-w-[60px] h-11 rounded-xl hover:bg-white/10 text-gray-300 gap-0.5 shrink-0"
             >
               <Copy className="w-4 h-4" />
-              <span className="text-[10px]">Copy</span>
+              <span className="text-[10px]">{ext.copy}</span>
             </button>
             <button
               type="button"
               onClick={() => deleteLayer(selectedLayer.id)}
-              className="flex flex-col items-center justify-center min-w-[56px] h-12 rounded-xl hover:bg-red-500/20 text-red-400 gap-0.5 shrink-0"
+              className="flex flex-col items-center justify-center min-w-[56px] h-11 rounded-xl hover:bg-red-500/20 text-red-400 gap-0.5 shrink-0"
             >
               <Trash2 className="w-4 h-4" />
-              <span className="text-[10px]">Delete</span>
+              <span className="text-[10px]">{ext.delete}</span>
             </button>
             <button
               type="button"
@@ -2367,10 +2450,10 @@ export function StudioView({
                 setSelectedId(null);
                 closeMobileSheet();
               }}
-              className="flex flex-col items-center justify-center min-w-[54px] h-12 rounded-xl hover:bg-white/10 text-gray-400 gap-0.5 shrink-0 ml-auto"
+              className="flex flex-col items-center justify-center min-w-[54px] h-11 rounded-xl hover:bg-white/10 text-gray-400 gap-0.5 shrink-0 ml-auto"
             >
               <Check className="w-4 h-4" />
-              <span className="text-[10px]">Done</span>
+              <span className="text-[10px]">{ext.done}</span>
             </button>
           </>
         ) : (
@@ -2575,7 +2658,7 @@ export function StudioView({
                 className="w-full h-11 rounded-2xl border border-white/15 hover:bg-white/10 text-white text-sm font-semibold flex items-center justify-center gap-2 disabled:opacity-50"
               >
                 <Share2 className="w-4 h-4" />
-                Share Design
+                {ui.shareDesign}
               </button>
             </div>
           </div>
@@ -2593,7 +2676,7 @@ export function StudioView({
             >
               <ArrowLeft className="w-5 h-5" />
             </button>
-            <h2 className="text-base font-bold">Resize Canvas</h2>
+            <h2 className="text-base font-bold">{ui.resizeCanvas}</h2>
           </header>
           <div className="flex-1 overflow-y-auto p-5 max-w-2xl w-full mx-auto space-y-4">
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">

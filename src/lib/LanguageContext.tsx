@@ -6,7 +6,7 @@ import {
   type ResolvedLanguageCode,
   type TranslationStrings,
 } from './i18n';
-import { getExtendedStrings, isRtlLanguageCode, type ExtendedStrings } from './i18nExtras';
+import { getExtendedStrings, type ExtendedStrings } from './i18nExtras';
 
 interface LanguageContextValue {
   language: AppLanguageCode;
@@ -33,7 +33,7 @@ export function buildLanguageContextValue(language: AppLanguageCode): LanguageCo
   return {
     language,
     resolvedLanguage,
-    isRtl: isRtlLanguageCode(resolvedLanguage),
+    isRtl: false,
     t: getTranslations(language),
     ext: getExtendedStrings(resolvedLanguage),
   };

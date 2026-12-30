@@ -12,8 +12,8 @@ export const LANGUAGE_DISPLAY_NAMES: Record<ResolvedLanguageCode, string> = {
   de: 'German',
 };
 
-export function isRtlLanguageCode(code: ResolvedLanguageCode): boolean {
-  return code === 'ar';
+export function isRtlLanguageCode(_code: ResolvedLanguageCode): boolean {
+  return false;
 }
 
 export interface ExtendedStrings {
