@@ -1098,6 +1098,11 @@ export default function App() {
           className="fixed -top-[9999px] -left-[9999px] w-px h-px opacity-0 pointer-events-none"
           {...({ webkitdirectory: '', directory: '' } as React.InputHTMLAttributes<HTMLInputElement>)}
         />
+        <div className="fixed bottom-3 left-3 right-3 z-40 md:hidden pointer-events-none">
+          <div className="pointer-events-auto max-w-sm mx-auto rounded-2xl shadow-2xl border border-[#E5E7EB] dark:border-[#252C3B] bg-white/95 dark:bg-[#161920]/95 backdrop-blur-md p-2">
+            <PWAInstallButton variant="banner" />
+          </div>
+        </div>
 
         {/* Desktop Sidebar */}
         <aside className="hidden lg:flex flex-col w-60 shrink-0 bg-white dark:bg-[#10141D] border-r border-[#E4E7EC] dark:border-[#1E2534] lg:fixed lg:inset-y-0 lg:left-0 lg:z-30 h-dvh overflow-hidden no-print">
@@ -1279,7 +1284,7 @@ export default function App() {
           </header>
 
           {/* Active Section Body */}
-          <main className="flex-1 pb-6">
+          <main className="flex-1 pb-20 lg:pb-6">
             {loading || !authReady ? (
               <div className="flex flex-col items-center justify-center h-[60vh] gap-3 text-sm text-[#5B6472]">
                 <Loader2 className="w-6 h-6 animate-spin text-[#DC2626]" />
@@ -1373,6 +1378,45 @@ export default function App() {
             )}
           </main>
 
+          {/* Mobile Fixed Bottom Navigation Bar */}
+          <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 dark:bg-[#10141D]/95 backdrop-blur-md border-t border-[#E4E7EC] dark:border-[#1E2534] pb-safe no-print">
+            <div className="grid grid-cols-5 h-[58px]">
+              {NAV_ITEMS.map((item) => {
+                const Icon = item.icon;
+                const active = section === item.id;
+                const shortLabel =
+                  item.id === 'home'
+                    ? t.navHome
+                    : item.id === 'tools'
+                      ? t.navTools
+                      : item.id === 'scan'
+                        ? t.navScan
+                        : item.id === 'ai'
+                          ? t.navAiShort
+                          : t.navFiles;
+                return (
+                  <button
+                    key={item.id}
+                    onClick={() => setSection(item.id)}
+                    className={`relative flex flex-col items-center justify-center gap-0.5 min-h-[44px] transition-colors ${
+                      active
+                        ? 'text-[#DC2626] dark:text-[#F87171]'
+                        : 'text-[#5B6472] dark:text-[#94A3B8]'
+                    }`}
+                  >
+                    {active && (
+                      <span
+                        aria-hidden="true"
+                        className="w-8 h-[3px] rounded-full bg-[#DC2626] dark:bg-[#EF4444] absolute top-0"
+                      />
+                    )}
+                    <Icon className="w-5 h-5" />
+                    <span className="text-[10px] font-medium whitespace-nowrap truncate max-w-[68px]">{shortLabel}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </nav>
         </div>
 
         {/* Global Drag-and-Drop Overlay */}
