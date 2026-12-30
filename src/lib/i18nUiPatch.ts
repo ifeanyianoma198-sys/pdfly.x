@@ -69,6 +69,20 @@ export interface UiPatchStrings {
   fitPosterTitle: string;
   moreOptions: string;
   allFilter: string;
+
+  // PC View Mode & Reminder Modal
+  pcReminderTitle: string;
+  pcReminderMessage: string;
+  switchToPcView: string;
+  continueMobileView: string;
+  pcReminderClose: string;
+  pcFeatureCanvas: string;
+  pcFeaturePanels: string;
+  pcFeatureShortcuts: string;
+  pcModeSwitchedMsg: string;
+  mobileModeSwitchedMsg: string;
+  propertiesPanel: string;
+  desktopWorkspaceHint: string;
 }
 
 const EN: UiPatchStrings = {
@@ -137,6 +151,20 @@ const EN: UiPatchStrings = {
   fitPosterTitle: 'Fit poster to screen',
   moreOptions: 'More options',
   allFilter: 'All',
+
+  pcReminderTitle: 'Better Experience Available!',
+  pcReminderMessage:
+    'For a better poster-designing experience, we recommend switching to PC View. The desktop editor provides more workspace, better controls and easier editing. Would you like to switch to PC View?',
+  switchToPcView: 'Switch to PC View',
+  continueMobileView: 'Continue in Mobile View',
+  pcReminderClose: 'Close',
+  pcFeatureCanvas: 'Larger canvas',
+  pcFeaturePanels: 'Side panels',
+  pcFeatureShortcuts: 'Shortcuts',
+  pcModeSwitchedMsg: 'Switched to PC View desktop layout.',
+  mobileModeSwitchedMsg: 'Switched to Mobile View layout.',
+  propertiesPanel: 'Properties',
+  desktopWorkspaceHint: 'Desktop Workspace',
 };
 
 const PATCH: Record<ResolvedLanguageCode, UiPatchStrings> = {
@@ -205,6 +233,19 @@ const PATCH: Record<ResolvedLanguageCode, UiPatchStrings> = {
     fitPosterTitle: 'ملاءمة الملصق للشاشة',
     moreOptions: 'خيارات إضافية',
     allFilter: 'الكل',
+    pcReminderTitle: 'تجربة أفضل متاحة!',
+    pcReminderMessage:
+      'للحصول على تجربة أفضل في تصميم الملصقات، نوصي بالتبديل إلى عرض الكمبيوتر (PC View). يوفر محرر سطح المكتب مساحة عمل أكبر وتحكماً أفضل وتعديلاً أسهل. هل ترغب في التبديل إلى عرض الكمبيوتر؟',
+    switchToPcView: 'التبديل إلى عرض PC',
+    continueMobileView: 'المتابعة في عرض الجوال',
+    pcReminderClose: 'إغلاق',
+    pcFeatureCanvas: 'لوحة أكبر',
+    pcFeaturePanels: 'لوحات جانبية',
+    pcFeatureShortcuts: 'اختصارات',
+    pcModeSwitchedMsg: 'تم التبديل إلى واجهة سطح المكتب (PC View).',
+    mobileModeSwitchedMsg: 'تم التبديل إلى واجهة الجوال.',
+    propertiesPanel: 'الخصائص',
+    desktopWorkspaceHint: 'مساحة عمل سطح المكتب',
   },
   fr: {
     openDesignStudio: 'Ouvrir le Studio',
@@ -270,6 +311,19 @@ const PATCH: Record<ResolvedLanguageCode, UiPatchStrings> = {
     fitPosterTitle: 'Ajuster à l’écran',
     moreOptions: 'Plus d’options',
     allFilter: 'Tout',
+    pcReminderTitle: 'Meilleure expérience disponible !',
+    pcReminderMessage:
+      'Pour une meilleure expérience de création d’affiches, nous vous recommandons de passer en Vue PC. L’éditeur bureau offre plus d’espace, de meilleurs contrôles et une édition plus fluide. Souhaitez-vous passer en Vue PC ?',
+    switchToPcView: 'Passer en Vue PC',
+    continueMobileView: 'Continuer en Vue mobile',
+    pcReminderClose: 'Fermer',
+    pcFeatureCanvas: 'Grand canevas',
+    pcFeaturePanels: 'Panneaux latéraux',
+    pcFeatureShortcuts: 'Raccourcis',
+    pcModeSwitchedMsg: 'Affichage basculé en Vue PC.',
+    mobileModeSwitchedMsg: 'Affichage basculé en Vue mobile.',
+    propertiesPanel: 'Propriétés',
+    desktopWorkspaceHint: 'Espace de travail bureau',
   },
   es: {
     openDesignStudio: 'Abrir Estudio',
@@ -335,6 +389,19 @@ const PATCH: Record<ResolvedLanguageCode, UiPatchStrings> = {
     fitPosterTitle: 'Ajustar a la pantalla',
     moreOptions: 'Más opciones',
     allFilter: 'Todo',
+    pcReminderTitle: '¡Mejor experiencia disponible!',
+    pcReminderMessage:
+      'Para una mejor experiencia diseñando pósters, recomendamos cambiar a Vista PC. El editor de escritorio ofrece más espacio, mejores controles y edición más sencilla. ¿Quieres cambiar a Vista PC?',
+    switchToPcView: 'Cambiar a Vista PC',
+    continueMobileView: 'Continuar en Vista móvil',
+    pcReminderClose: 'Cerrar',
+    pcFeatureCanvas: 'Lienzo mayor',
+    pcFeaturePanels: 'Paneles laterales',
+    pcFeatureShortcuts: 'Atajos',
+    pcModeSwitchedMsg: 'Se cambió a Vista PC de escritorio.',
+    mobileModeSwitchedMsg: 'Se cambió a Vista móvil.',
+    propertiesPanel: 'Propiedades',
+    desktopWorkspaceHint: 'Espacio de escritorio',
   },
   pt: {
     openDesignStudio: 'Abrir Estúdio',
@@ -400,6 +467,19 @@ const PATCH: Record<ResolvedLanguageCode, UiPatchStrings> = {
     fitPosterTitle: 'Ajustar à tela',
     moreOptions: 'Mais opções',
     allFilter: 'Todos',
+    pcReminderTitle: 'Melhor experiência disponível!',
+    pcReminderMessage:
+      'Para uma melhor experiência ao criar cartazes, recomendamos mudar para o Modo PC. O editor de computador oferece mais espaço, melhores controles e edição mais fácil. Deseja mudar para o Modo PC?',
+    switchToPcView: 'Mudar para Modo PC',
+    continueMobileView: 'Continuar no Modo móvel',
+    pcReminderClose: 'Fechar',
+    pcFeatureCanvas: 'Tela maior',
+    pcFeaturePanels: 'Painéis laterais',
+    pcFeatureShortcuts: 'Atalhos',
+    pcModeSwitchedMsg: 'Alterado para o Modo PC.',
+    mobileModeSwitchedMsg: 'Alterado para o Modo móvel.',
+    propertiesPanel: 'Propriedades',
+    desktopWorkspaceHint: 'Área de trabalho desktop',
   },
   de: {
     openDesignStudio: 'Studio öffnen',
@@ -465,6 +545,19 @@ const PATCH: Record<ResolvedLanguageCode, UiPatchStrings> = {
     fitPosterTitle: 'An Bildschirm anpassen',
     moreOptions: 'Mehr Optionen',
     allFilter: 'Alle',
+    pcReminderTitle: 'Besseres Erlebnis verfügbar!',
+    pcReminderMessage:
+      'Für ein besseres Poster-Design-Erlebnis empfehlen wir den Wechsel zur PC-Ansicht. Der Desktop-Editor bietet mehr Arbeitsfläche, bessere Werkzeuge und einfachere Bearbeitung. Möchtest du zur PC-Ansicht wechseln?',
+    switchToPcView: 'Zur PC-Ansicht wechseln',
+    continueMobileView: 'In mobiler Ansicht fortfahren',
+    pcReminderClose: 'Schließen',
+    pcFeatureCanvas: 'Größere Fläche',
+    pcFeaturePanels: 'Seitenleisten',
+    pcFeatureShortcuts: 'Kürzel',
+    pcModeSwitchedMsg: 'Zur PC-Ansicht gewechselt.',
+    mobileModeSwitchedMsg: 'Zur mobilen Ansicht gewechselt.',
+    propertiesPanel: 'Eigenschaften',
+    desktopWorkspaceHint: 'Desktop-Arbeitsbereich',
   },
   ko: {
     openDesignStudio: '스튜디오 열기',
@@ -530,6 +623,19 @@ const PATCH: Record<ResolvedLanguageCode, UiPatchStrings> = {
     fitPosterTitle: '화면에 맞춤',
     moreOptions: '더 보기',
     allFilter: '전체',
+    pcReminderTitle: '더 나은 환경이 준비되어 있습니다!',
+    pcReminderMessage:
+      '포스터를 더 편리하게 디자인하려면 PC 보기로 전환하는 것을 권장합니다. 데스크톱 편집기는 더 넓은 작업 공간, 향상된 도구 및 쉬운 편집을 제공합니다. PC 보기로 전환하시겠습니까?',
+    switchToPcView: 'PC 보기로 전환',
+    continueMobileView: '모바일 보기에서 계속하기',
+    pcReminderClose: '닫기',
+    pcFeatureCanvas: '더 큰 캔버스',
+    pcFeaturePanels: '사이드 패널',
+    pcFeatureShortcuts: '단축키',
+    pcModeSwitchedMsg: 'PC 데스크톱 보기로 전환되었습니다.',
+    mobileModeSwitchedMsg: '모바일 보기로 전환되었습니다.',
+    propertiesPanel: '속성',
+    desktopWorkspaceHint: '데스크톱 작업 공간',
   },
   ja: {
     openDesignStudio: 'スタジオを開く',
@@ -595,6 +701,19 @@ const PATCH: Record<ResolvedLanguageCode, UiPatchStrings> = {
     fitPosterTitle: '画面に合わせる',
     moreOptions: '詳細',
     allFilter: 'すべて',
+    pcReminderTitle: 'より快適な環境が利用できます！',
+    pcReminderMessage:
+      'ポスターを快適に作成するには、PC表示への切り替えをおすすめします。デスクトップエディターでは広い作業領域、使いやすい操作パネル、スムーズな編集が利用できます。PC表示に切り替えますか？',
+    switchToPcView: 'PC表示に切り替える',
+    continueMobileView: 'モバイル表示のまま続ける',
+    pcReminderClose: '閉じる',
+    pcFeatureCanvas: '広いキャンバス',
+    pcFeaturePanels: 'サイドパネル',
+    pcFeatureShortcuts: 'ショートカット',
+    pcModeSwitchedMsg: 'PCデスクトップ表示に切り替えました。',
+    mobileModeSwitchedMsg: 'モバイル表示に切り替えました。',
+    propertiesPanel: 'プロパティ',
+    desktopWorkspaceHint: 'デスクトップ作業領域',
   },
   id: {
     openDesignStudio: 'Buka Studio Desain',
@@ -660,6 +779,19 @@ const PATCH: Record<ResolvedLanguageCode, UiPatchStrings> = {
     fitPosterTitle: 'Sesuaikan ke layar',
     moreOptions: 'Opsi lainnya',
     allFilter: 'Semua',
+    pcReminderTitle: 'Pengalaman Lebih Baik Tersedia!',
+    pcReminderMessage:
+      'Untuk pengalaman mendesain poster yang lebih baik, kami menyarankan beralih ke Mode PC. Editor desktop menyediakan ruang kerja lebih luas, kontrol lebih baik, dan pengeditan lebih mudah. Ingin beralih ke Mode PC?',
+    switchToPcView: 'Beralih ke Mode PC',
+    continueMobileView: 'Lanjutkan di Mode HP',
+    pcReminderClose: 'Tutup',
+    pcFeatureCanvas: 'Kanvas lebih besar',
+    pcFeaturePanels: 'Panel samping',
+    pcFeatureShortcuts: 'Pintasan',
+    pcModeSwitchedMsg: 'Beralih ke tata letak desktop Mode PC.',
+    mobileModeSwitchedMsg: 'Beralih ke tata letak Mode HP.',
+    propertiesPanel: 'Properti',
+    desktopWorkspaceHint: 'Ruang Kerja Desktop',
   },
 };
 

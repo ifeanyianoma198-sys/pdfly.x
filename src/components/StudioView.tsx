@@ -23,6 +23,7 @@ import {
   Monitor,
   MoreHorizontal,
   Palette,
+  PanelRight,
   Plus,
   Redo2,
   RefreshCw,
@@ -80,6 +81,7 @@ import {
 } from '../lib/studioAiAgent';
 import { useLanguage } from '../lib/LanguageContext';
 import { getUiPatch } from '../lib/i18nUiPatch';
+import { useViewMode } from '../lib/ViewModeContext';
 import { StudioCanvasStage } from './StudioCanvasStage';
 import { StudioPropertiesPanel } from './StudioPropertiesPanel';
 
@@ -227,8 +229,12 @@ export function StudioView({
   const [zoom, setZoom] = useState(0.45);
   const [saveStatus, setSaveStatus] = useState<'saved' | 'saving'>('saved');
 
-  // PC-style horizontal workspace is ALWAYS default on desktop, tablets, and Android mobile
-  const [pcHorizontal, setPcHorizontal] = useState<boolean>(true);
+  // Global app-wide PC View / Mobile View mode (switching preserves current poster & history)
+  const { isPcView: pcHorizontal, toggleViewMode } = useViewMode();
+  const [showDesktopProps, setShowDesktopProps] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
+  );
+  const [canvasDragOver, setCanvasDragOver] = useState(false);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -381,28 +387,100 @@ export function StudioView({
     });
   }, [project]);
 
-  // Keyboard shortcuts (Undo, Redo, Delete, Copy/Paste, Escape)
+  // Desktop Keyboard Shortcuts (Undo, Redo, Delete, Copy/Paste, Duplicate, Nudge, Zoom, Layer Order, Escape)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+      const key = e.key.toLowerCase();
+      const mod = e.metaKey || e.ctrlKey;
+      if (e.key === 'Escape') {
+        setMoreOpen(false);
+        setSelectedId(null);
+        return;
+      }
+      if (mod && key === 'z') {
         e.preventDefault();
         if (e.shiftKey) handleRedo();
         else handleUndo();
         return;
       }
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'y') {
+      if (mod && key === 'y') {
         e.preventDefault();
         handleRedo();
         return;
       }
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'c' && selectedLayer) {
+      if (mod && (key === '=' || key === '+')) {
+        e.preventDefault();
+        setZoom((z) => Number(Math.min(2.5, z + 0.1).toFixed(2)));
+        return;
+      }
+      if (mod && key === '-') {
+        e.preventDefault();
+        setZoom((z) => Number(Math.max(0.15, z - 0.1).toFixed(2)));
+        return;
+      }
+      if (mod && key === '0') {
+        e.preventDefault();
+        setFitRequestToken((n) => n + 1);
+        return;
+      }
+      if (mod && key === 'd' && selectedLayer) {
+        e.preventDefault();
+        const copy: StudioLayer = {
+          ...structuredClone(selectedLayer),
+          id: makeId('lyr'),
+          name: `${selectedLayer.name} copy`,
+          x: selectedLayer.x + 28,
+          y: selectedLayer.y + 28,
+        };
+        commitChange((prev) => ({
+          ...prev,
+          pages: prev.pages.map((p) =>
+            p.id === prev.activePageId ? { ...p, layers: [...p.layers, copy] } : p
+          ),
+        }));
+        setSelectedId(copy.id);
+        return;
+      }
+      if (mod && e.key === ']' && selectedId) {
+        e.preventDefault();
+        commitChange((prev) => ({
+          ...prev,
+          pages: prev.pages.map((p) => {
+            if (p.id !== prev.activePageId) return p;
+            const arr = [...p.layers];
+            const idx = arr.findIndex((l) => l.id === selectedId);
+            if (idx < 0 || idx === arr.length - 1) return p;
+            const [item] = arr.splice(idx, 1);
+            arr.splice(idx + 1, 0, item);
+            return { ...p, layers: arr };
+          }),
+        }));
+        return;
+      }
+      if (mod && e.key === '[' && selectedId) {
+        e.preventDefault();
+        commitChange((prev) => ({
+          ...prev,
+          pages: prev.pages.map((p) => {
+            if (p.id !== prev.activePageId) return p;
+            const arr = [...p.layers];
+            const idx = arr.findIndex((l) => l.id === selectedId);
+            if (idx <= 0) return p;
+            const [item] = arr.splice(idx, 1);
+            arr.splice(idx - 1, 0, item);
+            return { ...p, layers: arr };
+          }),
+        }));
+        return;
+      }
+      if (mod && key === 'c' && selectedLayer) {
         setClipboardLayer(structuredClone(selectedLayer));
         onNotify('info', 'Layer copied.');
         return;
       }
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'v' && clipboardLayer) {
+      if (mod && key === 'v' && clipboardLayer) {
         const clone: StudioLayer = {
           ...structuredClone(clipboardLayer),
           id: makeId('lyr'),
@@ -417,6 +495,33 @@ export function StudioView({
           ),
         }));
         setSelectedId(clone.id);
+        return;
+      }
+      if (
+        selectedLayer &&
+        !selectedLayer.locked &&
+        (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'ArrowDown')
+      ) {
+        e.preventDefault();
+        const step = e.shiftKey ? 10 : 1;
+        const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
+        const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
+        commitChange(
+          (prev) => ({
+            ...prev,
+            pages: prev.pages.map((p) =>
+              p.id === prev.activePageId
+                ? {
+                    ...p,
+                    layers: p.layers.map((l) =>
+                      l.id === selectedLayer.id ? { ...l, x: l.x + dx, y: l.y + dy } : l
+                    ),
+                  }
+                : p
+            ),
+          }),
+          false
+        );
         return;
       }
       if ((e.key === 'Delete' || e.key === 'Backspace') && selectedId) {
@@ -1986,20 +2091,38 @@ export function StudioView({
           <button
             type="button"
             onClick={() => {
-              setPcHorizontal((v) => !v);
+              const switchingToMobile = pcHorizontal;
+              toggleViewMode();
               setMobileSheetOpen(false);
               window.setTimeout(() => setFitRequestToken((n) => n + 1), 80);
+              onNotify('info', switchingToMobile ? ui.mobileModeSwitchedMsg : ui.pcModeSwitchedMsg);
             }}
             title={pcHorizontal ? ui.phoneModeLabel : ui.pcModeLabel}
-            className={`lg:hidden inline-flex items-center gap-1 h-8 px-2.5 rounded-full text-[11px] font-semibold border transition-colors ${
+            className={`inline-flex items-center gap-1 h-8 px-2.5 rounded-full text-[11px] font-semibold border transition-colors ${
               pcHorizontal
-                ? 'bg-white/15 border-white/25 text-white'
-                : 'bg-transparent border-white/10 text-gray-300 hover:bg-white/10'
+                ? 'bg-[#DC2626]/20 border-[#DC2626]/40 text-[#FCA5A5] hover:bg-[#DC2626]/30'
+                : 'bg-white/10 border-white/15 text-gray-200 hover:bg-white/15'
             }`}
           >
             {pcHorizontal ? <Monitor className="w-3.5 h-3.5 text-[#FCA5A5]" /> : <Smartphone className="w-3.5 h-3.5" />}
             <span className="hidden xs:inline">{pcHorizontal ? ui.pcModeLabel : ui.phoneModeLabel}</span>
           </button>
+          {pcHorizontal && (
+            <button
+              type="button"
+              onClick={() => {
+                setShowDesktopProps((v) => !v);
+                window.setTimeout(() => setFitRequestToken((n) => n + 1), 60);
+              }}
+              title={ui.propertiesPanel}
+              aria-label={ui.propertiesPanel}
+              className={`w-9 h-9 rounded-full flex items-center justify-center transition-colors ${
+                showDesktopProps ? 'bg-white/15 text-white' : 'hover:bg-white/10 text-gray-300'
+              }`}
+            >
+              <PanelRight className="w-4 h-4" />
+            </button>
+          )}
           <button
             type="button"
             disabled={!historyPast.length}
@@ -2323,8 +2446,50 @@ export function StudioView({
           </div>
         )}
 
-        {/* CENTRAL CANVAS AREA (always LTR upright so poster geometry never flips) */}
-        <div dir="ltr" className="flex-1 min-w-0 min-h-0 flex flex-col">
+        {/* CENTRAL CANVAS AREA (always LTR upright, supports desktop drag-and-drop images/PDFs) */}
+        <div
+          dir="ltr"
+          onDragOver={(e) => {
+            if (!Array.from(e.dataTransfer.types).includes('Files')) return;
+            e.preventDefault();
+            e.stopPropagation();
+            if (!canvasDragOver) setCanvasDragOver(true);
+          }}
+          onDragLeave={(e) => {
+            if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+            setCanvasDragOver(false);
+          }}
+          onDrop={async (e) => {
+            if (!e.dataTransfer.files?.length) return;
+            e.preventDefault();
+            e.stopPropagation();
+            setCanvasDragOver(false);
+            const files = Array.from(e.dataTransfer.files);
+            for (const file of files) {
+              if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) {
+                await handleImportExistingPosterOrPdf(file);
+              } else if (file.type.startsWith('image/')) {
+                try {
+                  const src = await readFileAsDataUrl(file);
+                  addLayer(
+                    createDefaultImageLayer(
+                      src,
+                      project.width,
+                      project.height,
+                      file.name.replace(/\.[^.]+$/, '')
+                    )
+                  );
+                  onNotify('success', `Added "${file.name}" to poster.`);
+                } catch {
+                  onNotify('error', `Could not read "${file.name}".`);
+                }
+              }
+            }
+          }}
+          className={`relative flex-1 min-w-0 min-h-0 flex flex-col ${
+            canvasDragOver ? 'ring-2 ring-inset ring-[#DC2626]' : ''
+          }`}
+        >
           <StudioCanvasStage
             page={activePage}
             width={project.width}
@@ -2429,12 +2594,24 @@ export function StudioView({
           </div>
         </div>
 
-        {/* Desktop Right Context-Sensitive Properties Panel */}
-        <aside className="hidden lg:flex flex-col w-[290px] shrink-0 bg-[#151A24] border-l border-white/10">
+        {/* Desktop Right Context-Sensitive Properties Panel (collapsible, never overlays poster) */}
+        {pcHorizontal && showDesktopProps && (
+        <aside className="flex flex-col w-[220px] sm:w-[265px] lg:w-[290px] shrink-0 bg-[#151A24] border-l border-white/10">
           <div className="h-11 px-4 border-b border-white/10 flex items-center justify-between shrink-0">
-            <span className="text-xs font-bold uppercase tracking-wider text-gray-300">
+            <span className="text-xs font-bold uppercase tracking-wider text-gray-300 truncate">
               {selectedLayer ? `${selectedLayer.type} ${ext.edit}` : ui.canvasInfo}
             </span>
+            <button
+              type="button"
+              onClick={() => {
+                setShowDesktopProps(false);
+                window.setTimeout(() => setFitRequestToken((n) => n + 1), 60);
+              }}
+              aria-label={ui.pcReminderClose}
+              className="w-7 h-7 rounded-full hover:bg-white/10 flex items-center justify-center shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
           </div>
           <ScrollDownPanel className="p-3.5" scrollKey={`${selectedLayer?.id || 'none'}_${selectedLayer?.type || ''}`}>
             {selectedLayer ? (
@@ -2471,6 +2648,7 @@ export function StudioView({
             )}
           </ScrollDownPanel>
         </aside>
+        )}
       </div>
 
       {/* MOBILE BOTTOM CONTEXTUAL TOOLBAR (only in Phone mode; hidden completely in PC View) */}

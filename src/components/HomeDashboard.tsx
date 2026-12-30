@@ -24,6 +24,7 @@ import type { StudioProject } from '../types/studio';
 import { formatBytes, formatRelativeDate } from '../lib/indexedDb';
 import { useLanguage } from '../lib/LanguageContext';
 import { getUiPatch } from '../lib/i18nUiPatch';
+import { useViewMode } from '../lib/ViewModeContext';
 import homeHeroBg from '../assets/images/pdfly_home_hero_1798627785758.jpg';
 import { PdfFileIcon } from './PdfLogo';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -85,6 +86,7 @@ export function HomeDashboard({
 }: HomeDashboardProps) {
   const { t, ext, resolvedLanguage } = useLanguage();
   const ui = getUiPatch(resolvedLanguage);
+  const { isPcView } = useViewMode();
   const [search, setSearch] = useState('');
   const [tab, setTab] = useState<'recent' | 'opened' | 'starred'>('recent');
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
@@ -121,7 +123,11 @@ export function HomeDashboard({
   }, [activeDocs, tab, search]);
 
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-3 sm:pt-5 pb-8 space-y-7 animate-pdfly-in">
+    <div
+      className={`${
+        isPcView ? 'max-w-[1440px] px-7 pt-5 pb-10 space-y-8' : 'max-w-6xl px-4 pt-3 pb-8 space-y-7'
+      } mx-auto animate-pdfly-in`}
+    >
       {/* Blended Editorial Hero Header */}
       <section className="relative overflow-hidden rounded-[26px] bg-white dark:bg-[#12151C] border border-[#E5E7EB]/80 dark:border-[#242A36] px-5 py-7 sm:px-9 sm:py-10 shadow-[0_18px_46px_-26px_rgba(17,24,39,0.2)] dark:shadow-[0_18px_46px_-24px_rgba(0,0,0,0.65)]">
         {/* Background artwork blended smoothly into top/right surface */}
@@ -213,7 +219,13 @@ export function HomeDashboard({
       </section>
 
       {/* Real Metrics Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 bg-white dark:bg-[#161920] border border-[#E5E7EB] dark:border-[#262B36] rounded-2xl surface-card divide-y lg:divide-y-0 lg:divide-x divide-[#E5E7EB] dark:divide-[#262B36]">
+      <div
+        className={`grid ${
+          isPcView
+            ? 'grid-cols-4 divide-x divide-y-0'
+            : 'grid-cols-2 divide-y'
+        } bg-white dark:bg-[#161920] border border-[#E5E7EB] dark:border-[#262B36] rounded-2xl surface-card divide-[#E5E7EB] dark:divide-[#262B36]`}
+      >
         <div className="p-4 sm:p-5">
           <div className="text-xs font-medium text-[#6B7280] dark:text-[#9CA3AF]">{t.documents}</div>
           <div className="text-2xl sm:text-[28px] font-semibold font-display tabular-nums mt-1 leading-none">
@@ -266,7 +278,13 @@ export function HomeDashboard({
             <ArrowUpRight className="w-3.5 h-3.5" />
           </button>
         </div>
-        <div className="flex lg:grid lg:grid-cols-7 gap-3 overflow-x-auto pb-1 snap-x snap-mandatory">
+        <div
+          className={
+            isPcView
+              ? 'grid grid-cols-7 gap-3'
+              : 'flex gap-3 overflow-x-auto pb-1 snap-x snap-mandatory'
+          }
+        >
           {QUICK_TOOLS.map((tool) => {
             const Icon = tool.icon;
             const localized =
@@ -289,7 +307,9 @@ export function HomeDashboard({
               <button
                 key={tool.id}
                 onClick={() => (tool.id === 'scan' ? onNavigate('scan') : onOpenTool(tool.id))}
-                className="group btn-tactile surface-card surface-card-hover text-left p-4 bg-white dark:bg-[#161920] border border-[#E5E7EB] dark:border-[#262B36] hover:border-[#DC2626]/50 dark:hover:border-red-500/50 rounded-2xl min-h-[104px] min-w-[138px] lg:min-w-0 snap-start shrink-0 lg:shrink flex flex-col justify-between"
+                className={`group btn-tactile surface-card surface-card-hover text-left p-4 bg-white dark:bg-[#161920] border border-[#E5E7EB] dark:border-[#262B36] hover:border-[#DC2626]/50 dark:hover:border-red-500/50 rounded-2xl min-h-[104px] ${
+                  isPcView ? 'min-w-0 shrink' : 'min-w-[138px] snap-start shrink-0'
+                } flex flex-col justify-between`}
               >
                 <div className="flex items-center justify-between w-full">
                   <div className="w-9 h-9 rounded-xl bg-red-50 dark:bg-red-950/40 group-hover:bg-[#DC2626] flex items-center justify-center transition-colors">
@@ -403,7 +423,7 @@ export function HomeDashboard({
             )}
           </div>
         ) : viewMode === 'grid' ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div className={`grid ${isPcView ? 'grid-cols-3 xl:grid-cols-4' : 'grid-cols-1 sm:grid-cols-2'} gap-4`}>
             {visibleDocs.map((doc) => {
               const progressPct =
                 doc.pageCount > 1 && doc.lastPage > 1

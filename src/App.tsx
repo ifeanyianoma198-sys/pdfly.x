@@ -8,10 +8,12 @@ import {
   Home,
   Loader2,
   LogOut,
+  Monitor,
   Moon,
   RefreshCw,
   ScanLine,
   Brain,
+  Smartphone,
   Sun,
   Wrench,
   CheckCircle2,
@@ -69,6 +71,8 @@ import {
   type AppLanguageCode,
 } from './lib/i18n';
 import { getExtendedStrings } from './lib/i18nExtras';
+import { getUiPatch } from './lib/i18nUiPatch';
+import { useViewMode } from './lib/ViewModeContext';
 import { LanguageContext, buildLanguageContextValue } from './lib/LanguageContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { HomeDashboard } from './components/HomeDashboard';
@@ -85,6 +89,7 @@ import { PWAInstallButton } from './components/PWAInstallButton';
 import { LanguageSelectScreen } from './components/LanguageSelectScreen';
 import { WelcomeAuthScreen, type AuthScreenMode } from './components/WelcomeAuthScreen';
 import { PosterAuthGate } from './components/PosterAuthGate';
+import { PcViewReminderModal } from './components/PcViewReminderModal';
 import { TERMS_STORAGE_KEY } from './components/TermsModal';
 import { ProfileModal, type ThemeMode } from './components/ProfileModal';
 import {
@@ -188,6 +193,15 @@ export default function App() {
 
   const t = getTranslations(language);
   const ext = getExtendedStrings(resolveLanguageCode(language));
+  const ui = getUiPatch(resolveLanguageCode(language));
+  const {
+    isPcView,
+    setViewMode,
+    toggleViewMode,
+    hasAcknowledgedPosterReminder,
+    acknowledgePosterReminder,
+  } = useViewMode();
+  const [pcReminderProject, setPcReminderProject] = useState<StudioProject | null>(null);
 
   useEffect(() => {
     applyDocumentLanguage(language);
@@ -472,11 +486,22 @@ export default function App() {
   );
 
   // Resume pending poster creation / Studio launch immediately after authentication
+  const openStudioWithReminderCheck = useCallback(
+    (project: StudioProject) => {
+      if (!isPcView && !hasAcknowledgedPosterReminder(project.id)) {
+        setPcReminderProject(project);
+        return;
+      }
+      setStudioProject(project);
+    },
+    [hasAcknowledgedPosterReminder, isPcView]
+  );
+
   const resumePendingPosterAction = useCallback(() => {
     if (pendingStudioProjectRef.current) {
       const proj = pendingStudioProjectRef.current;
       pendingStudioProjectRef.current = null;
-      setStudioProject(proj);
+      openStudioWithReminderCheck(proj);
       return;
     }
     if (pendingPosterPromptRef.current) {
@@ -485,7 +510,7 @@ export default function App() {
       setSection('ai');
       setActivePendingPosterPrompt(prompt);
     }
-  }, []);
+  }, [openStudioWithReminderCheck]);
 
   // Listen to Firebase auth state, enforce fresh guest isolation, account-switch wipe, and cloud restore
   useEffect(() => {
@@ -630,9 +655,9 @@ export default function App() {
         setPosterAuthGateOpen(true);
         return;
       }
-      setStudioProject(project);
+      openStudioWithReminderCheck(project);
     },
-    [user]
+    [openStudioWithReminderCheck, user]
   );
 
   const handleRequireAuthForPoster = useCallback((prompt: string) => {
@@ -1078,7 +1103,9 @@ export default function App() {
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
-        className="min-h-dvh w-full max-w-full overflow-x-hidden flex bg-[#F5F7FA] dark:bg-[#0F1115] text-[#111827] dark:text-[#F1F5F9]"
+        className={`min-h-dvh w-full max-w-full ${
+          isPcView ? 'overflow-x-auto' : 'overflow-x-hidden'
+        } flex bg-[#F5F7FA] dark:bg-[#0F1115] text-[#111827] dark:text-[#F1F5F9]`}
       >
         {/* Global document & folder importers (no accept filter on main picker so Android/iOS never grey out PDFs or photos) */}
         <input
@@ -1099,8 +1126,12 @@ export default function App() {
           {...({ webkitdirectory: '', directory: '' } as React.InputHTMLAttributes<HTMLInputElement>)}
         />
 
-        {/* Desktop Sidebar */}
-        <aside className="hidden lg:flex flex-col w-60 shrink-0 bg-white dark:bg-[#10141D] border-r border-[#E4E7EC] dark:border-[#1E2534] sticky top-0 h-screen no-print">
+        {/* Desktop Sidebar (always visible in PC View, hidden in Mobile View) */}
+        <aside
+          className={`${
+            isPcView ? 'flex' : 'hidden'
+          } flex-col w-56 lg:w-60 shrink-0 bg-white dark:bg-[#10141D] border-r border-[#E4E7EC] dark:border-[#1E2534] sticky top-0 h-screen no-print`}
+        >
           <div className="px-5 h-16 flex items-center justify-between border-b border-[#E4E7EC] dark:border-[#1E2534]">
             <PdfLogo />
           </div>
@@ -1168,6 +1199,19 @@ export default function App() {
               </span>
             </button>
             <button
+              type="button"
+              onClick={() => {
+                toggleViewMode();
+                notify('info', isPcView ? ui.mobileModeSwitchedMsg : ui.pcModeSwitchedMsg);
+              }}
+              className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-semibold bg-[#FEF2F2] dark:bg-[#2D1619] text-[#DC2626] dark:text-[#FCA5A5] border border-[#DC2626]/20 hover:bg-[#FEE2E2] dark:hover:bg-[#3A1B1F] transition-colors"
+            >
+              <span className="flex items-center gap-2.5">
+                <Smartphone className="w-4 h-4" />
+                {ui.phoneModeLabel}
+              </span>
+            </button>
+            <button
               onClick={toggleTheme}
               className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-[#5B6472] dark:text-[#94A3B8] hover:bg-[#F1F3F6] dark:hover:bg-[#191F2C] transition-colors"
             >
@@ -1227,16 +1271,84 @@ export default function App() {
         </aside>
 
         {/* Main Viewport */}
-        <div className="flex-1 flex flex-col min-w-0">
-          {/* Compact Mobile Header (52px) */}
-          <header className="lg:hidden sticky top-0 z-30 flex items-center justify-between px-4 h-[52px] bg-white/90 dark:bg-[#10141D]/90 backdrop-blur-md border-b border-[#E4E7EC] dark:border-[#1E2534] no-print">
+        <div className={`flex-1 flex flex-col ${isPcView ? 'min-w-[820px] lg:min-w-0' : 'min-w-0'}`}>
+          {/* Desktop Top Workspace Bar (PC View only) */}
+          {isPcView && (
+            <header className="sticky top-0 z-30 h-14 px-6 bg-white/95 dark:bg-[#10141D]/95 backdrop-blur-md border-b border-[#E4E7EC] dark:border-[#1E2534] flex items-center justify-between gap-4 no-print">
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="text-sm font-semibold text-[#111827] dark:text-[#F8FAFC] truncate">
+                  {section === 'home'
+                    ? t.navHome
+                    : section === 'tools'
+                      ? t.navTools
+                      : section === 'scan'
+                        ? t.navScan
+                        : section === 'ai'
+                          ? t.navAi
+                          : t.navFiles}
+                </span>
+                <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-[#F1F5F9] dark:bg-white/10 text-[#475569] dark:text-[#CBD5E1] whitespace-nowrap">
+                  {ui.desktopWorkspaceHint}
+                </span>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => importInputRef.current?.click()}
+                  className="btn-tactile inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-[#F5F7FA] dark:bg-[#161B26] hover:bg-[#ECEFF4] dark:hover:bg-[#1F2636] border border-[#E4E7EC] dark:border-[#232B3B] text-xs font-medium whitespace-nowrap"
+                >
+                  <Upload className="w-3.5 h-3.5 text-[#DC2626]" />
+                  {t.importDocument}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCreateOpen(true)}
+                  className="btn-tactile inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs font-semibold whitespace-nowrap"
+                >
+                  {t.createPdf}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    toggleViewMode();
+                    notify('info', ui.mobileModeSwitchedMsg);
+                  }}
+                  title={ui.phoneModeLabel}
+                  className="btn-tactile inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-white dark:bg-[#161B26] border border-[#E4E7EC] dark:border-[#262E3F] hover:border-[#DC2626]/50 text-xs font-semibold whitespace-nowrap"
+                >
+                  <Smartphone className="w-3.5 h-3.5 text-[#DC2626]" />
+                  {ui.phoneModeLabel}
+                </button>
+              </div>
+            </header>
+          )}
+
+          {/* Compact Mobile Header (52px, Mobile View only) */}
+          <header
+            className={`${
+              isPcView ? 'hidden' : 'flex'
+            } sticky top-0 z-30 items-center justify-between px-3.5 h-[52px] bg-white/90 dark:bg-[#10141D]/90 backdrop-blur-md border-b border-[#E4E7EC] dark:border-[#1E2534] no-print`}
+          >
             <PdfLogo size="sm" />
             <div className="flex items-center gap-0.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setViewMode('pc');
+                  notify('info', ui.pcModeSwitchedMsg);
+                }}
+                title={ui.pcModeLabel}
+                aria-label={ui.pcModeLabel}
+                className="btn-tactile inline-flex items-center gap-1 h-8 px-2.5 mr-1 rounded-full bg-[#FEF2F2] dark:bg-[#2D1619] border border-[#DC2626]/25 text-[#DC2626] dark:text-[#FCA5A5] text-[11px] font-semibold whitespace-nowrap"
+              >
+                <Monitor className="w-3.5 h-3.5" />
+                <span>{ui.pcModeLabel}</span>
+              </button>
               <PWAInstallButton variant="compact" />
               <button
                 onClick={() => setCommandOpen(true)}
                 aria-label={t.quickSearch}
-                className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-[#5B6472] dark:text-[#94A3B8]"
+                className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-lg text-[#5B6472] dark:text-[#94A3B8]"
               >
                 <Search className="w-4 h-4" />
               </button>
@@ -1246,21 +1358,21 @@ export default function App() {
                   setShowLanguageScreen(true);
                 }}
                 aria-label={t.languageLabel}
-                className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-[#5B6472] dark:text-[#94A3B8]"
+                className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-lg text-[#5B6472] dark:text-[#94A3B8]"
               >
                 <Globe className="w-4 h-4" />
               </button>
               <button
                 onClick={toggleTheme}
                 aria-label="Toggle theme"
-                className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-[#5B6472] dark:text-[#94A3B8]"
+                className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-lg text-[#5B6472] dark:text-[#94A3B8]"
               >
                 {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
               </button>
               <button
                 onClick={() => setProfileOpen(true)}
                 aria-label="Profile and Account"
-                className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-[#5B6472] dark:text-[#94A3B8]"
+                className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-lg text-[#5B6472] dark:text-[#94A3B8]"
               >
                 {user?.photoURL ? (
                   <img
@@ -1279,7 +1391,7 @@ export default function App() {
           </header>
 
           {/* Active Section Body */}
-          <main className="flex-1 pb-20 lg:pb-6">
+          <main className={`flex-1 ${isPcView ? 'pb-8' : 'pb-20'}`}>
             {loading || !authReady ? (
               <div className="flex flex-col items-center justify-center h-[60vh] gap-3 text-sm text-[#5B6472]">
                 <Loader2 className="w-6 h-6 animate-spin text-[#DC2626]" />
@@ -1373,8 +1485,12 @@ export default function App() {
             )}
           </main>
 
-          {/* Mobile Fixed Bottom Navigation Bar */}
-          <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 dark:bg-[#10141D]/95 backdrop-blur-md border-t border-[#E4E7EC] dark:border-[#1E2534] pb-safe no-print">
+          {/* Mobile Fixed Bottom Navigation Bar (Mobile View only) */}
+          <nav
+            className={`${
+              isPcView ? 'hidden' : 'block'
+            } fixed bottom-0 inset-x-0 z-30 bg-white/95 dark:bg-[#10141D]/95 backdrop-blur-md border-t border-[#E4E7EC] dark:border-[#1E2534] pb-safe no-print`}
+          >
             <div className="grid grid-cols-5 h-[58px]">
               {NAV_ITEMS.map((item) => {
                 const Icon = item.icon;
@@ -1597,6 +1713,31 @@ export default function App() {
             setPosterAuthGateOpen(false);
             pendingStudioProjectRef.current = null;
             pendingPosterPromptRef.current = null;
+          }}
+        />
+
+        {/* PC View Recommendation Modal (shown only when opening a poster/template from Mobile View) */}
+        <PcViewReminderModal
+          open={Boolean(pcReminderProject)}
+          posterTitle={pcReminderProject?.title}
+          onSwitchToPc={() => {
+            if (!pcReminderProject) return;
+            const proj = pcReminderProject;
+            setPcReminderProject(null);
+            acknowledgePosterReminder(proj.id);
+            setViewMode('pc');
+            setStudioProject(proj);
+            notify('info', ui.pcModeSwitchedMsg);
+          }}
+          onContinueMobile={() => {
+            if (!pcReminderProject) return;
+            const proj = pcReminderProject;
+            setPcReminderProject(null);
+            acknowledgePosterReminder(proj.id);
+            setStudioProject(proj);
+          }}
+          onCancel={() => {
+            setPcReminderProject(null);
           }}
         />
 

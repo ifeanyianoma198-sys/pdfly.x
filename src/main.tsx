@@ -1,5 +1,6 @@
 import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
+import {ViewModeProvider} from './lib/ViewModeContext.tsx';
 import './index.css';
 
 // Lock the app shell against accidental mobile pinch/gesture zoom
@@ -14,4 +15,8 @@ document.addEventListener('touchmove', (e) => {
   }
 }, { passive: false });
 
-createRoot(document.getElementById('root')!).render(<App />);
+createRoot(document.getElementById('root')!).render(
+  <ViewModeProvider>
+    <App />
+  </ViewModeProvider>
+);

@@ -27,6 +27,7 @@ import {
 import { QuickImageToolsModal } from './QuickImageToolsModal';
 import { useLanguage } from '../lib/LanguageContext';
 import { getUiPatch } from '../lib/i18nUiPatch';
+import { useViewMode } from '../lib/ViewModeContext';
 import {
   createBlankStudioProject,
   createProjectFromCatalogTemplate,
@@ -369,6 +370,7 @@ export function CreateStudioSection({
 }: CreateStudioSectionProps) {
   const { t, resolvedLanguage } = useLanguage();
   const ui = getUiPatch(resolvedLanguage);
+  const { isPcView } = useViewMode();
   const [actionsOpen, setActionsOpen] = useState(true);
   const [activeTab, setActiveTab] = useState<'all' | TemplateCategory>('all');
   const [showAllInAll, setShowAllInAll] = useState(false);
@@ -572,7 +574,7 @@ export function CreateStudioSection({
         )}
 
         {actionsOpen && (
-          <div className="grid grid-cols-4 sm:grid-cols-4 lg:grid-cols-8 gap-3">
+          <div className={`grid ${isPcView ? 'grid-cols-8' : 'grid-cols-4'} gap-3`}>
             {quickActions.map((act) => {
               const Icon = act.icon;
               return (
@@ -627,7 +629,7 @@ export function CreateStudioSection({
           </div>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
+        <div className={`grid ${isPcView ? 'grid-cols-6' : 'grid-cols-2 sm:grid-cols-3'} gap-3`}>
           {visibleTemplates.map((tpl) => (
             <button
               key={tpl.id}

@@ -24,11 +24,11 @@
     max-width: 100%;
   }
 
-  /* Stop iOS Safari / mobile browsers from auto-zooming when focusing inputs */
+  /* Stop iOS Safari / mobile browsers from auto-zooming when focusing inputs (Mobile View only) */
   @media (max-width: 767px) {
-    input,
-    textarea,
-    select {
+    html:not(.pdfly-pc-mode) input,
+    html:not(.pdfly-pc-mode) textarea,
+    html:not(.pdfly-pc-mode) select {
       font-size: 16px !important;
     }
   }
