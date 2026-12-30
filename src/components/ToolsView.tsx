@@ -35,7 +35,6 @@ import {
 } from 'lucide-react';
 import type { PdfDocumentRecord, ToolId } from '../types/pdf';
 import { useLanguage } from '../lib/LanguageContext';
-import { useViewMode } from '../lib/ViewModeContext';
 import { QrScannerView } from './QrScannerView';
 import { getDocumentBlob } from '../lib/indexedDb';
 import { destroyPdfDoc, downloadBytes, generateThumbnailDataUrl, loadPdfJsDoc } from '../lib/pdfEngine';
@@ -133,7 +132,6 @@ export function ToolsView({
   onNotify,
 }: ToolsViewProps) {
   const { t } = useLanguage();
-  const { isPcView } = useViewMode();
   const [category, setCategory] = useState<Category>('all');
   const [toolSearch, setToolSearch] = useState('');
   const [activeTool, setActiveTool] = useState<ToolId | null>(initialToolId);
@@ -1072,11 +1070,7 @@ export function ToolsView({
   };
 
   return (
-    <div
-      className={`${
-        isPcView ? 'max-w-[1440px] px-7 py-7' : 'max-w-6xl px-4 py-6'
-      } mx-auto space-y-7 animate-pdfly-in`}
-    >
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-7 animate-pdfly-in">
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight">{t.toolsTitle}</h1>
@@ -1139,7 +1133,7 @@ export function ToolsView({
                   </h2>
                   <span className="text-xs text-[#5B6472] dark:text-[#94A3B8]">{grp.subtitle}</span>
                 </div>
-                <div className={`grid ${isPcView ? 'grid-cols-3 xl:grid-cols-4' : 'grid-cols-1 sm:grid-cols-2'} gap-3.5`}>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
                   {grpTools.map(renderToolCard)}
                 </div>
               </section>
@@ -1147,7 +1141,7 @@ export function ToolsView({
           })}
         </div>
       ) : (
-        <div className={`grid ${isPcView ? 'grid-cols-3 xl:grid-cols-4' : 'grid-cols-1 sm:grid-cols-2'} gap-3.5`}>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
           {visibleTools.map(renderToolCard)}
         </div>
       )}

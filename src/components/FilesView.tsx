@@ -23,7 +23,6 @@ import { formatBytes, formatRelativeDate, getDocumentBlob } from '../lib/indexed
 import { downloadBytes, shareOrDownloadFile } from '../lib/pdfEngine';
 import { createZipBlob } from '../lib/pdfConverters';
 import { useLanguage } from '../lib/LanguageContext';
-import { useViewMode } from '../lib/ViewModeContext';
 import { PdfFileIcon } from './PdfLogo';
 
 interface FilesViewProps {
@@ -60,7 +59,6 @@ export function FilesView({
   onNotify,
 }: FilesViewProps) {
   const { t } = useLanguage();
-  const { isPcView } = useViewMode();
   const [scope, setScope] = useState<'all' | 'starred' | 'trash' | string>('all');
   const [search, setSearch] = useState('');
   const [sortBy, setSortBy] = useState<'date' | 'name' | 'size'>('date');
@@ -144,12 +142,8 @@ export function FilesView({
   const trashCount = documents.filter((d) => d.trashed).length;
 
   return (
-    <div
-      className={`${
-        isPcView ? 'max-w-[1440px] px-7 py-7' : 'max-w-6xl px-4 py-6'
-      } mx-auto space-y-6 animate-pdfly-in`}
-    >
-      <div className={`flex ${isPcView ? 'flex-row items-end' : 'flex-col sm:flex-row sm:items-end'} justify-between gap-4`}>
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6 animate-pdfly-in">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight">{t.filesTitle}</h1>
           <p className="text-sm text-[#5B6472] dark:text-[#94A3B8] mt-1">

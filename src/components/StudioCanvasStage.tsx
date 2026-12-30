@@ -37,6 +37,7 @@ interface StudioCanvasStageProps {
   onFitZoom: (availableW: number, availableH: number) => void;
   fitRequestToken?: number;
   hideFloatingControls?: boolean;
+  rotated90?: boolean;
 }
 
 function getMaskCss(mask: StudioMaskShape | undefined, radius = 0): React.CSSProperties {
@@ -204,6 +205,7 @@ export function StudioCanvasStage({
   onFitZoom,
   fitRequestToken,
   hideFloatingControls = false,
+  rotated90 = false,
 }: StudioCanvasStageProps) {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const lastTapRef = useRef<{ id: string; time: number } | null>(null);
@@ -233,13 +235,15 @@ export function StudioCanvasStage({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [width, height, fitRequestToken]);
 
-  // Global pointer drag handler
+  // Global pointer drag handler (maps screen deltas accurately when CSS-rotated 90deg clockwise)
   useEffect(() => {
     const onMove = (e: PointerEvent) => {
       const d = dragRef.current;
       if (!d) return;
-      const dx = (e.clientX - d.startClientX) / zoom;
-      const dy = (e.clientY - d.startClientY) / zoom;
+      const dsx = e.clientX - d.startClientX;
+      const dsy = e.clientY - d.startClientY;
+      const dx = (rotated90 ? dsy : dsx) / zoom;
+      const dy = (rotated90 ? -dsx : dsy) / zoom;
 
       if (d.mode === 'move') {
         let nx = d.origX + dx;
@@ -278,7 +282,9 @@ export function StudioCanvasStage({
       }
 
       if (d.mode === 'rotate') {
-        const ang = Math.atan2(e.clientY - d.centerClientY, e.clientX - d.centerClientX);
+        const vx = e.clientX - d.centerClientX;
+        const vy = e.clientY - d.centerClientY;
+        const ang = rotated90 ? Math.atan2(-vx, vy) : Math.atan2(vy, vx);
         let deg = d.origRot + ((ang - d.startAngle) * 180) / Math.PI;
         // Snap gently near 0, 90, 180, -90
         if (smartSnap) {
@@ -330,7 +336,7 @@ export function StudioCanvasStage({
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
     };
-  }, [height, onUpdateLayer, smartSnap, width, zoom]);
+  }, [height, onUpdateLayer, rotated90, smartSnap, width, zoom]);
 
   const startLayerDrag = (e: React.PointerEvent, layer: StudioLayer, mode: DragMode) => {
     if (layer.locked && mode !== 'move') return;
@@ -357,7 +363,9 @@ export function StudioCanvasStage({
       origRot: layer.rotation || 0,
       centerClientX,
       centerClientY,
-      startAngle: Math.atan2(e.clientY - centerClientY, e.clientX - centerClientX),
+      startAngle: rotated90
+        ? Math.atan2(-(e.clientX - centerClientX), e.clientY - centerClientY)
+        : Math.atan2(e.clientY - centerClientY, e.clientX - centerClientX),
     };
   };
 

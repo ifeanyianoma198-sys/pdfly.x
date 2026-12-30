@@ -81,7 +81,6 @@ import {
 } from '../lib/studioAiAgent';
 import { useLanguage } from '../lib/LanguageContext';
 import { getUiPatch } from '../lib/i18nUiPatch';
-import { useViewMode } from '../lib/ViewModeContext';
 import { StudioCanvasStage } from './StudioCanvasStage';
 import { StudioPropertiesPanel } from './StudioPropertiesPanel';
 
@@ -151,13 +150,36 @@ function ScrollDownPanel({
   children,
   className = '',
   scrollKey,
+  rotated90 = false,
+  onPullDownClose,
 }: {
   children: React.ReactNode;
   className?: string;
   scrollKey?: string;
+  rotated90?: boolean;
+  onPullDownClose?: () => void;
 }) {
   const ref = useRef<HTMLDivElement | null>(null);
   const [hasMoreBelow, setHasMoreBelow] = useState(false);
+  const dragRef = useRef<{
+    active: boolean;
+    startClientX: number;
+    startClientY: number;
+    startScrollTop: number;
+    moved: boolean;
+    pullingClose: boolean;
+    pullDist: number;
+  }>({
+    active: false,
+    startClientX: 0,
+    startClientY: 0,
+    startScrollTop: 0,
+    moved: false,
+    pullingClose: false,
+    pullDist: 0,
+  });
+  const suppressClickRef = useRef(false);
+  const [pullOffset, setPullOffset] = useState(0);
 
   const checkScroll = useCallback(() => {
     const el = ref.current;
@@ -184,12 +206,93 @@ function ScrollDownPanel({
     el.scrollBy({ top: Math.max(180, el.clientHeight * 0.65), behavior: 'smooth' });
   };
 
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement | null;
+    if (
+      target?.closest('input, textarea, select, [role="slider"], [data-no-drag]')
+    ) {
+      return;
+    }
+    const el = ref.current;
+    if (!el) return;
+    dragRef.current = {
+      active: true,
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      startScrollTop: el.scrollTop,
+      moved: false,
+      pullingClose: false,
+      pullDist: 0,
+    };
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const d = dragRef.current;
+    const el = ref.current;
+    if (!d.active || !el) return;
+    const dsx = e.clientX - d.startClientX;
+    const dsy = e.clientY - d.startClientY;
+    // Local vertical drag delta (accounts for CSS 90deg clockwise rotation)
+    const localDy = rotated90 ? -dsx : dsy;
+    if (Math.abs(localDy) > 6) {
+      d.moved = true;
+    }
+    if (!d.moved) return;
+
+    // Pulling down when already at the very top slides the panel/sheet down to close
+    if (onPullDownClose && d.startScrollTop <= 2 && localDy > 0) {
+      d.pullingClose = true;
+      d.pullDist = localDy;
+      setPullOffset(Math.min(180, localDy));
+      return;
+    }
+
+    // Smooth touch/mouse drag scrolling anywhere on the panel (especially vital in rotated90 mode)
+    el.scrollTop = d.startScrollTop - localDy;
+  };
+
+  const handlePointerEnd = () => {
+    const d = dragRef.current;
+    if (!d.active) return;
+    const shouldClose = d.pullingClose && d.pullDist > 78;
+    if (d.moved) {
+      suppressClickRef.current = true;
+      window.setTimeout(() => {
+        suppressClickRef.current = false;
+      }, 60);
+    }
+    d.active = false;
+    d.moved = false;
+    d.pullingClose = false;
+    d.pullDist = 0;
+    setPullOffset(0);
+    if (shouldClose && onPullDownClose) {
+      onPullDownClose();
+    }
+  };
+
   return (
-    <div className="relative flex-1 min-h-0 flex flex-col">
+    <div
+      className="relative flex-1 min-h-0 flex flex-col"
+      style={{
+        transform: pullOffset > 0 ? `translate3d(0, ${pullOffset * 0.65}px, 0)` : undefined,
+        transition: pullOffset > 0 ? 'none' : 'transform 200ms cubic-bezier(0.22,1,0.36,1)',
+      }}
+    >
       <div
         ref={ref}
         onScroll={checkScroll}
-        className={`flex-1 overflow-y-auto overscroll-contain ${className}`}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerEnd}
+        onPointerCancel={handlePointerEnd}
+        onClickCapture={(e) => {
+          if (suppressClickRef.current) {
+            e.preventDefault();
+            e.stopPropagation();
+          }
+        }}
+        className={`flex-1 overflow-y-auto overscroll-contain touch-none select-none cursor-grab active:cursor-grabbing ${className}`}
       >
         {children}
       </div>
@@ -229,16 +332,28 @@ export function StudioView({
   const [zoom, setZoom] = useState(0.45);
   const [saveStatus, setSaveStatus] = useState<'saved' | 'saving'>('saved');
 
-  // Global app-wide PC View / Mobile View mode (switching preserves current poster & history)
-  const { isPcView: pcHorizontal, toggleViewMode } = useViewMode();
+  // Poster-editor-only view state: ALWAYS desktop PC layout on PC; auto-rotates to landscape PC View on mobile even if auto-rotation is locked
+  const [viewport, setViewport] = useState<{ w: number; h: number }>(() => ({
+    w: typeof window !== 'undefined' ? window.innerWidth : 1280,
+    h: typeof window !== 'undefined' ? window.innerHeight : 800,
+  }));
+  const isMobileViewport = Math.min(viewport.w, viewport.h) < 768 || viewport.w < 1024;
+  const isPortraitViewport = viewport.w < viewport.h;
+  const [mobilePosterMode, setMobilePosterMode] = useState<'pc' | 'mobile'>('pc');
+  const pcHorizontal = !isMobileViewport || mobilePosterMode === 'pc';
+  // Force CSS 90deg clockwise landscape rotation on portrait phones even when OS auto-rotation is locked
+  const forceLandscapeRotate = isMobileViewport && mobilePosterMode === 'pc' && isPortraitViewport;
+
   const [showDesktopProps, setShowDesktopProps] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
   );
   const [canvasDragOver, setCanvasDragOver] = useState(false);
 
+  // Track screen size / orientation changes and request native landscape lock on mobile PWAs when supported
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const onResize = () => {
+      setViewport({ w: window.innerWidth, h: window.innerHeight });
       setFitRequestToken((n) => n + 1);
     };
     window.addEventListener('resize', onResize);
@@ -246,6 +361,31 @@ export function StudioView({
     return () => {
       window.removeEventListener('resize', onResize);
       window.removeEventListener('orientationchange', onResize);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !isMobileViewport) return;
+    const orientation = window.screen?.orientation as
+      | (ScreenOrientation & { lock?: (mode: string) => Promise<void>; unlock?: () => void })
+      | undefined;
+    if (mobilePosterMode === 'pc') {
+      orientation?.lock?.('landscape').catch(() => {});
+    } else {
+      orientation?.unlock?.();
+    }
+    const timer = window.setTimeout(() => setFitRequestToken((n) => n + 1), 80);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [isMobileViewport, mobilePosterMode]);
+
+  useEffect(() => {
+    return () => {
+      const orientation = (typeof window !== 'undefined' ? window.screen?.orientation : undefined) as
+        | (ScreenOrientation & { unlock?: () => void })
+        | undefined;
+      orientation?.unlock?.();
     };
   }, []);
 
@@ -259,6 +399,13 @@ export function StudioView({
   const [mobileSheetExpanded, setMobileSheetExpanded] = useState(false);
   const [sheetDragY, setSheetDragY] = useState(0);
   const sheetDragStartRef = useRef<{ y: number; active: boolean }>({ y: 0, active: false });
+  const railDragRef = useRef<{ active: boolean; startX: number; startY: number; startScroll: number; moved: boolean }>({
+    active: false,
+    startX: 0,
+    startY: 0,
+    startScroll: 0,
+    moved: false,
+  });
   const [styleFocusSection, setStyleFocusSection] = useState<string | null>(null);
   const [styleFocusToken, setStyleFocusToken] = useState(0);
   const [fitRequestToken, setFitRequestToken] = useState(0);
@@ -2058,9 +2205,26 @@ export function StudioView({
   };
 
   return (
-    <div className="fixed inset-0 z-40 bg-[#0D1017] text-white flex flex-col overflow-hidden">
+    <div
+      style={
+        forceLandscapeRotate
+          ? {
+              position: 'fixed',
+              top: '50%',
+              left: '50%',
+              width: '100dvh',
+              height: '100dvw',
+              transform: 'translate(-50%, -50%) rotate(90deg)',
+              transformOrigin: 'center center',
+            }
+          : undefined
+      }
+      className={`${
+        forceLandscapeRotate ? '' : 'fixed inset-0'
+      } z-40 bg-[#0D1017] text-white flex flex-col overflow-hidden`}
+    >
       {/* FULL-SCREEN TOP TOOLBAR */}
-      <header className="h-14 px-2 sm:px-4 bg-[#12161F] border-b border-white/10 flex items-center justify-between gap-2 shrink-0">
+      <header className="h-12 sm:h-14 px-2 sm:px-4 bg-[#12161F] border-b border-white/10 flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
           <button
             type="button"
@@ -2088,25 +2252,32 @@ export function StudioView({
         </div>
 
         <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => {
-              const switchingToMobile = pcHorizontal;
-              toggleViewMode();
-              setMobileSheetOpen(false);
-              window.setTimeout(() => setFitRequestToken((n) => n + 1), 80);
-              onNotify('info', switchingToMobile ? ui.mobileModeSwitchedMsg : ui.pcModeSwitchedMsg);
-            }}
-            title={pcHorizontal ? ui.phoneModeLabel : ui.pcModeLabel}
-            className={`inline-flex items-center gap-1 h-8 px-2.5 rounded-full text-[11px] font-semibold border transition-colors ${
-              pcHorizontal
-                ? 'bg-[#DC2626]/20 border-[#DC2626]/40 text-[#FCA5A5] hover:bg-[#DC2626]/30'
-                : 'bg-white/10 border-white/15 text-gray-200 hover:bg-white/15'
-            }`}
-          >
-            {pcHorizontal ? <Monitor className="w-3.5 h-3.5 text-[#FCA5A5]" /> : <Smartphone className="w-3.5 h-3.5" />}
-            <span className="hidden xs:inline">{pcHorizontal ? ui.pcModeLabel : ui.phoneModeLabel}</span>
-          </button>
+          {/* Mobile-ONLY view switch inside Poster Editor (hidden on PC/desktop) */}
+          {isMobileViewport && (
+            <button
+              type="button"
+              onClick={() => {
+                const nextMode = mobilePosterMode === 'pc' ? 'mobile' : 'pc';
+                setMobilePosterMode(nextMode);
+                setMobileSheetOpen(false);
+                window.setTimeout(() => setFitRequestToken((n) => n + 1), 90);
+                onNotify('info', nextMode === 'pc' ? ui.pcModeSwitchedMsg : ui.mobileModeSwitchedMsg);
+              }}
+              title={mobilePosterMode === 'pc' ? ui.phoneModeLabel : ui.pcModeLabel}
+              className={`inline-flex items-center gap-1 h-8 px-2.5 rounded-full text-[11px] font-semibold border transition-colors ${
+                mobilePosterMode === 'pc'
+                  ? 'bg-[#DC2626]/20 border-[#DC2626]/40 text-[#FCA5A5]'
+                  : 'bg-white/10 border-white/15 text-gray-200'
+              }`}
+            >
+              {mobilePosterMode === 'pc' ? (
+                <Monitor className="w-3.5 h-3.5 text-[#FCA5A5]" />
+              ) : (
+                <Smartphone className="w-3.5 h-3.5" />
+              )}
+              <span>{mobilePosterMode === 'pc' ? ui.pcModeLabel : ui.phoneModeLabel}</span>
+            </button>
+          )}
           {pcHorizontal && (
             <button
               type="button"
@@ -2273,8 +2444,49 @@ export function StudioView({
 
       {/* MAIN WORKSPACE ROW (Horizontal PC-style side-by-side layout on desktop, landscape Android, and PC View toggle) */}
       <div className="flex-1 min-h-0 flex flex-row overflow-hidden relative">
-        {/* Left Icon Rail (always visible on horizontal PC View / desktop) */}
-        <aside className={`${pcHorizontal ? 'flex' : 'hidden lg:flex'} flex-col w-[52px] sm:w-[66px] shrink-0 bg-[#12161F] border-r border-white/10 py-1.5 gap-0.5 items-center overflow-y-auto`}>
+        {/* Left Icon Rail (always visible on horizontal PC View / desktop; drag-scrollable even when rotated) */}
+        <aside
+          onPointerDown={(e) => {
+            const el = e.currentTarget;
+            railDragRef.current = {
+              active: true,
+              startX: e.clientX,
+              startY: e.clientY,
+              startScroll: el.scrollTop,
+              moved: false,
+            };
+          }}
+          onPointerMove={(e) => {
+            const d = railDragRef.current;
+            if (!d.active) return;
+            const localDy = forceLandscapeRotate ? -(e.clientX - d.startX) : e.clientY - d.startY;
+            if (Math.abs(localDy) > 6) d.moved = true;
+            if (d.moved) {
+              e.currentTarget.scrollTop = d.startScroll - localDy;
+            }
+          }}
+          onPointerUp={() => {
+            const wasMoved = railDragRef.current.moved;
+            railDragRef.current.active = false;
+            if (wasMoved) {
+              window.setTimeout(() => {
+                railDragRef.current.moved = false;
+              }, 60);
+            }
+          }}
+          onPointerCancel={() => {
+            railDragRef.current.active = false;
+            railDragRef.current.moved = false;
+          }}
+          onClickCapture={(e) => {
+            if (railDragRef.current.moved) {
+              e.preventDefault();
+              e.stopPropagation();
+              railDragRef.current.moved = false;
+            }
+          }}
+          className={`${pcHorizontal ? 'flex' : 'hidden lg:flex'} flex-col w-[52px] sm:w-[66px] shrink-0 bg-[#12161F] border-r border-white/10 py-1.5 gap-0.5 items-center overflow-y-auto touch-none select-none`}
+        >
           {RAIL_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = drawerTab === item.id;
@@ -2440,7 +2652,12 @@ export function StudioView({
                 <X className="w-3.5 h-3.5" />
               </button>
             </div>
-            <ScrollDownPanel className="p-3" scrollKey={`${drawerTab}_${templateFilter}_${activePage.layers.length}`}>
+            <ScrollDownPanel
+              className="p-3"
+              scrollKey={`${drawerTab}_${templateFilter}_${activePage.layers.length}`}
+              rotated90={forceLandscapeRotate}
+              onPullDownClose={() => setDrawerTab(null)}
+            >
               {renderDrawerBody()}
             </ScrollDownPanel>
           </div>
@@ -2509,6 +2726,7 @@ export function StudioView({
             onFitZoom={fitZoom}
             fitRequestToken={fitRequestToken}
             hideFloatingControls={pcHorizontal}
+            rotated90={forceLandscapeRotate}
           />
 
           {/* Bottom Page Strip + Zoom Controls */}
@@ -2613,7 +2831,11 @@ export function StudioView({
               <X className="w-3.5 h-3.5" />
             </button>
           </div>
-          <ScrollDownPanel className="p-3.5" scrollKey={`${selectedLayer?.id || 'none'}_${selectedLayer?.type || ''}`}>
+          <ScrollDownPanel
+            className="p-3.5"
+            scrollKey={`${selectedLayer?.id || 'none'}_${selectedLayer?.type || ''}`}
+            rotated90={forceLandscapeRotate}
+          >
             {selectedLayer ? (
               <StudioPropertiesPanel
                 layer={selectedLayer}
@@ -2827,6 +3049,8 @@ export function StudioView({
             <ScrollDownPanel
               className="p-4"
               scrollKey={`${drawerTab}_${selectedLayer?.id || ''}_${templateFilter}_${mobileSheetExpanded}`}
+              rotated90={forceLandscapeRotate}
+              onPullDownClose={closeMobileSheet}
             >
               {renderDrawerBody()}
             </ScrollDownPanel>
