@@ -1,4 +1,4 @@
-import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from '@cantoo/pdf-lib';
+import { PDFDocument, StandardFonts, degrees, rgb, type PDFFont, type PDFPage } from '@cantoo/pdf-lib';
 import * as fontkit from '@pdf-lib/fontkit';
 import notoSansLatinUrl from '../assets/fonts/NotoSans.ttf?url';
 import notoSansArabicUrl from '../assets/fonts/NotoSansArabic.ttf?url';
@@ -270,7 +270,13 @@ function wrapRuns(runs: GlyphRun[], fonts: FontsBundle, size: number, maxWidth: 
   // Flatten into atomic chunks preserving word boundaries
   const words: GlyphRun[][] = [[]];
   for (const run of runs) {
-    const pieces = run.text.split(/(\s+)/);
+    const pieces = run.text.split(/(\s+)/).flatMap((piece) =>
+      !piece || /^\s+$/.test(piece)
+        ? [piece]
+        : /[\u3400-\u9FFF\u3040-\u30FF\uAC00-\uD7AF]/.test(piece)
+          ? Array.from(piece).flatMap((char) => [char])
+          : [piece]
+    );
     for (const p of pieces) {
       if (!p) continue;
       if (/^\s+$/.test(p)) {
@@ -321,6 +327,30 @@ function drawRunLine(
   fonts: FontsBundle,
   color = INK_BODY
 ) {
+  const hasArabic = line.some((run) => /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]/.test(run.text));
+  if (hasArabic) {
+    const lineWidth = line.reduce(
+      (sum, run) => sum + safeFontWidth(getRunFont(fonts, run), run.text, getRunSize(size, run)),
+      0
+    );
+    const rightAlignedStart = Math.max(x, A4_W - MARGIN_X - lineWidth);
+    let cursorX = rightAlignedStart;
+    for (const run of line) {
+      const f = getRunFont(fonts, run);
+      const rSize = getRunSize(size, run);
+      const yOffset = run.script === 'sup' ? size * 0.34 : run.script === 'sub' ? -size * 0.18 : 0;
+      page.drawText(run.text, {
+        x: cursorX,
+        y: y + yOffset,
+        size: rSize,
+        font: f,
+        color,
+      });
+      cursorX += safeFontWidth(f, run.text, rSize);
+    }
+    return;
+  }
+
   let cursorX = x;
   for (const run of line) {
     const f = getRunFont(fonts, run);
@@ -435,6 +465,29 @@ export interface AiPdfExportOptions {
   }>;
 }
 
+function getPdfLabels(language?: ResolvedLanguageCode) {
+  switch (language) {
+    case 'ar':
+      return { question: 'السؤال', given: 'البيانات المعطاة', formula: 'المعادلة', solution: 'الحل', answer: 'الإجابة النهائية', page: 'صفحة' };
+    case 'es':
+      return { question: 'PREGUNTA', given: 'DATOS', formula: 'FÓRMULA', solution: 'SOLUCIÓN', answer: 'RESPUESTA FINAL', page: 'Página' };
+    case 'pt':
+      return { question: 'QUESTAO', given: 'DADOS', formula: 'FORMULA', solution: 'SOLUCAO', answer: 'RESPOSTA FINAL', page: 'Pagina' };
+    case 'fr':
+      return { question: 'QUESTION', given: 'DONNEES', formula: 'FORMULE', solution: 'SOLUTION', answer: 'REPONSE FINALE', page: 'Page' };
+    case 'ko':
+      return { question: '질문', given: '주어진 자료', formula: '공식', solution: '풀이', answer: '최종 답', page: '페이지' };
+    case 'ja':
+      return { question: '質問', given: '与えられた情報', formula: '式', solution: '解答', answer: '最終回答', page: 'ページ' };
+    case 'id':
+      return { question: 'PERTANYAAN', given: 'DATA', formula: 'RUMUS', solution: 'PENYELESAIAN', answer: 'JAWABAN AKHIR', page: 'Halaman' };
+    case 'de':
+      return { question: 'FRAGE', given: 'GEGEBENE DATEN', formula: 'FORMEL', solution: 'LOSUNG', answer: 'ENDANTWORT', page: 'Seite' };
+    default:
+      return { question: 'QUESTION', given: 'GIVEN DATA', formula: 'FORMULA', solution: 'SOLUTION', answer: 'FINAL ANSWER', page: 'Page' };
+  }
+}
+
 export async function generateAiAnswerPdfBytes(options: AiPdfExportOptions): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   try {
@@ -485,14 +538,17 @@ export async function generateAiAnswerPdfBytes(options: AiPdfExportOptions): Pro
     doc.setTitle(options.title.trim().slice(0, 90));
   }
 
+  const labels = getPdfLabels(options.language);
   const pages: PDFPage[] = [];
   let page = doc.addPage([A4_W, A4_H]);
+  page.setRotation(degrees(0));
   pages.push(page);
   let y = A4_H - MARGIN_TOP;
 
   const ensureSpace = (needed: number) => {
     if (y - needed < MARGIN_BOTTOM) {
       page = doc.addPage([A4_W, A4_H]);
+      page.setRotation(degrees(0));
       pages.push(page);
       y = A4_H - MARGIN_TOP;
     }
@@ -729,7 +785,7 @@ export async function generateAiAnswerPdfBytes(options: AiPdfExportOptions): Pro
 
     const parsed = parseStructuredSolution(entry.answer || '');
     const userQ = entry.question?.trim();
-    const qPrefix = options.entries.length > 1 ? `QUESTION ${idx + 1}` : 'QUESTION';
+    const qPrefix = options.entries.length > 1 ? `${labels.question} ${idx + 1}` : labels.question;
 
     if (parsed.isStructured) {
       // Render QUESTION strictly FIRST from the extracted verbatim question (never placeholder user prompts!)
@@ -759,11 +815,11 @@ export async function generateAiAnswerPdfBytes(options: AiPdfExportOptions): Pro
       for (const sec of parsed.sections) {
         if (sec.kind === 'question') continue;
         if (sec.kind === 'given') {
-          drawSectionHeading('GIVEN DATA');
+          drawSectionHeading(labels.given);
           drawFlowLines(sec.lines, 10.1, 15.2);
           y -= 9;
         } else if (sec.kind === 'formula') {
-          drawBoxSection('FORMULA', sec.lines, {
+          drawBoxSection(labels.formula, sec.lines, {
             bg: SURFACE_FORMULA,
             border: BORDER_FORMULA,
             headingColor: INK_MUTED,
@@ -772,11 +828,11 @@ export async function generateAiAnswerPdfBytes(options: AiPdfExportOptions): Pro
             lineHeight: 15.8,
           });
         } else if (sec.kind === 'solution') {
-          drawSectionHeading('SOLUTION');
+          drawSectionHeading(labels.solution);
           drawFlowLines(sec.lines, 10.2, 15.8);
           y -= 10;
         } else if (sec.kind === 'answer') {
-          drawBoxSection('FINAL ANSWER', sec.lines, {
+          drawBoxSection(labels.answer, sec.lines, {
             bg: SURFACE_ANSWER,
             border: BORDER_ANSWER,
             accentBar: BORDER_ANSWER,
@@ -811,7 +867,7 @@ export async function generateAiAnswerPdfBytes(options: AiPdfExportOptions): Pro
   // Only show subtle page numbers when the document spans more than 1 page (no dates, no report labels)
   if (pages.length > 1) {
     pages.forEach((p, i) => {
-      const label = `Page ${i + 1} of ${pages.length}`;
+      const label = `${labels.page} ${i + 1} / ${pages.length}`;
       const w = safeFontWidth(fonts.regular, label, 8);
       p.drawText(label, {
         x: A4_W - MARGIN_X - w,

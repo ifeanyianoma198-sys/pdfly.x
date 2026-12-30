@@ -83,6 +83,7 @@ import {
 import { useLanguage } from '../lib/LanguageContext';
 import { getUiPatch } from '../lib/i18nUiPatch';
 import { StudioCanvasStage } from './StudioCanvasStage';
+import { normalizeImageFileToDataUrl } from '../lib/pdfTools';
 import { StudioPropertiesPanel } from './StudioPropertiesPanel';
 
 type DrawerTab =
@@ -834,6 +835,11 @@ export function StudioView({
       r.readAsDataURL(file);
     });
 
+  const normalizeStudioImageFile = async (file: File) => {
+    const normalized = await normalizeImageFileToDataUrl(file, 4096, 'png');
+    return normalized.dataUrl;
+  };
+
   const measureImage = (src: string) =>
     new Promise<{ width: number; height: number }>((resolve) => {
       const img = new Image();
@@ -844,7 +850,7 @@ export function StudioView({
 
   const handleUploadImageLayer = async (file: File) => {
     try {
-      const src = await readFileAsDataUrl(file);
+      const src = await normalizeStudioImageFile(file);
       const dims = await measureImage(src);
       addLayer(
         createDefaultImageLayer(
@@ -865,7 +871,7 @@ export function StudioView({
   const handleReplaceImage = async (file: File) => {
     if (!selectedId) return;
     try {
-      const src = await readFileAsDataUrl(file);
+      const src = await normalizeStudioImageFile(file);
       const dims = await measureImage(src);
       const current = activePage.layers.find((l) => l.id === selectedId);
       const patch: Partial<StudioLayer> = {
@@ -897,7 +903,7 @@ export function StudioView({
 
   const handleUploadBgImage = async (file: File) => {
     try {
-      const src = await readFileAsDataUrl(file);
+      const src = await normalizeStudioImageFile(file);
       updateBackground({ type: 'image', imageUrl: src, imageOpacity: 1, imageBlur: 0 });
       onNotify('success', 'Background image updated.');
     } catch {
@@ -2843,7 +2849,7 @@ export function StudioView({
                 await handleImportExistingPosterOrPdf(file);
               } else if (file.type.startsWith('image/')) {
                 try {
-                  const src = await readFileAsDataUrl(file);
+                  const src = await normalizeStudioImageFile(file);
                   const dims = await measureImage(src);
                   addLayer(
                     createDefaultImageLayer(
