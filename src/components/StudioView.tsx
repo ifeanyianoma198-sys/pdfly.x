@@ -227,18 +227,12 @@ export function StudioView({
   const [zoom, setZoom] = useState(0.45);
   const [saveStatus, setSaveStatus] = useState<'saved' | 'saving'>('saved');
 
-  // PC-style horizontal workspace toggle (enabled by default on landscape/tablets/desktop AND toggleable on any Android phone)
-  const [pcHorizontal, setPcHorizontal] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return true;
-    return window.innerWidth >= 640 || window.innerWidth > window.innerHeight;
-  });
+  // PC-style horizontal workspace is ALWAYS default on desktop, tablets, and Android mobile
+  const [pcHorizontal, setPcHorizontal] = useState<boolean>(true);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const onResize = () => {
-      if (window.innerWidth > window.innerHeight || window.innerWidth >= 900) {
-        setPcHorizontal(true);
-      }
       setFitRequestToken((n) => n + 1);
     };
     window.addEventListener('resize', onResize);
@@ -249,8 +243,11 @@ export function StudioView({
     };
   }, []);
 
-  // Tool Panels & Toggles
-  const [drawerTab, setDrawerTab] = useState<DrawerTab | null>('templates');
+  // Tool Panels & Toggles (closed on narrow phones so the canvas fills width horizontally beside the left rail)
+  const [drawerTab, setDrawerTab] = useState<DrawerTab | null>(() => {
+    if (typeof window !== 'undefined' && window.innerWidth < 768) return null;
+    return 'templates';
+  });
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
   const [mobileSheetClosing, setMobileSheetClosing] = useState(false);
   const [mobileSheetExpanded, setMobileSheetExpanded] = useState(false);
@@ -2153,8 +2150,8 @@ export function StudioView({
 
       {/* MAIN WORKSPACE ROW (Horizontal PC-style side-by-side layout on desktop, landscape Android, and PC View toggle) */}
       <div className="flex-1 min-h-0 flex flex-row overflow-hidden relative">
-        {/* Left Icon Rail (always visible on PC View / landscape / desktop) */}
-        <aside className={`${pcHorizontal ? 'flex' : 'hidden lg:flex'} flex-col w-[56px] sm:w-[66px] shrink-0 bg-[#12161F] border-r border-white/10 py-2 gap-1 items-center overflow-y-auto`}>
+        {/* Left Icon Rail (always visible on horizontal PC View / desktop) */}
+        <aside className={`${pcHorizontal ? 'flex' : 'hidden lg:flex'} flex-col w-[52px] sm:w-[66px] shrink-0 bg-[#12161F] border-r border-white/10 py-1.5 gap-0.5 items-center overflow-y-auto`}>
           {RAIL_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = drawerTab === item.id;
@@ -2163,12 +2160,12 @@ export function StudioView({
                 key={item.id}
                 type="button"
                 onClick={() => openTab(item.id)}
-                className={`w-12 sm:w-14 py-2 rounded-xl flex flex-col items-center gap-1 transition-colors ${
+                className={`w-[46px] sm:w-14 py-1.5 sm:py-2 rounded-xl flex flex-col items-center gap-0.5 sm:gap-1 transition-colors ${
                   active ? 'bg-[#DC2626]/20 text-[#FCA5A5]' : 'text-gray-400 hover:text-white hover:bg-white/5'
                 }`}
               >
                 <Icon className="w-4 h-4 sm:w-5 sm:h-5" />
-                <span className="text-[9px] sm:text-[10px] font-medium leading-none truncate max-w-full px-0.5">{item.label}</span>
+                <span className="text-[8.5px] sm:text-[10px] font-medium leading-tight truncate max-w-full px-0.5">{item.label}</span>
               </button>
             );
           })}
@@ -2176,19 +2173,19 @@ export function StudioView({
             <button
               type="button"
               onClick={() => openStyleSection('position')}
-              className={`lg:hidden w-12 sm:w-14 py-2 rounded-xl flex flex-col items-center gap-1 transition-colors mt-1 border-t border-white/10 pt-2.5 ${
+              className={`lg:hidden w-[46px] sm:w-14 py-1.5 sm:py-2 rounded-xl flex flex-col items-center gap-0.5 transition-colors mt-1 border-t border-white/10 pt-2 ${
                 drawerTab === 'style' ? 'bg-[#DC2626]/20 text-[#FCA5A5]' : 'text-gray-300 hover:text-white hover:bg-white/5'
               }`}
             >
               <Sliders className="w-4 h-4" />
-              <span className="text-[9px] font-medium leading-none">{ext.edit}</span>
+              <span className="text-[8.5px] font-medium leading-tight">{ext.edit}</span>
             </button>
           )}
         </aside>
 
         {/* Collapsible Horizontal Side Tool Drawer */}
         {drawerTab && (drawerTab !== 'style' || (pcHorizontal && selectedLayer)) && (
-          <div className={`${pcHorizontal ? 'flex' : 'hidden lg:flex'} flex-col w-[225px] sm:w-[265px] lg:w-[290px] shrink-0 bg-[#151A24] border-r border-white/10 ${drawerTab === 'style' ? 'lg:hidden' : ''}`}>
+          <div className={`${pcHorizontal ? 'flex' : 'hidden lg:flex'} flex-col w-[200px] sm:w-[265px] lg:w-[290px] shrink-0 bg-[#151A24] border-r border-white/10 ${drawerTab === 'style' ? 'lg:hidden' : ''}`}>
             <div className="h-10 px-3 border-b border-white/10 flex items-center justify-between shrink-0">
               <span className="text-[11px] font-bold uppercase tracking-wider text-gray-300 truncate">
                 {drawerTab === 'style'
