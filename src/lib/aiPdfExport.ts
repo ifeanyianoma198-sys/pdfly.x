@@ -1,9 +1,9 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from '@cantoo/pdf-lib';
-import fontkit from '@pdf-lib/fontkit';
-import notoSansLatinUrl from '@fontsource/noto-sans/files/noto-sans-latin-400-normal.woff2?url';
-import notoSansArabicUrl from '@fontsource/noto-sans-arabic/files/noto-sans-arabic-arabic-400-normal.woff2?url';
-import notoSansJapaneseUrl from '@fontsource/noto-sans-jp/files/noto-sans-jp-japanese-400-normal.woff2?url';
-import notoSansKoreanUrl from '@fontsource/noto-sans-kr/files/noto-sans-kr-korean-400-normal.woff2?url';
+import * as fontkit from '@pdf-lib/fontkit';
+import notoSansLatinUrl from '../assets/fonts/NotoSans.ttf?url';
+import notoSansArabicUrl from '../assets/fonts/NotoSansArabic.ttf?url';
+import notoSansJapaneseUrl from '../assets/fonts/NotoSansJP.ttf?url';
+import notoSansKoreanUrl from '../assets/fonts/NotoSansKR.ttf?url';
 import type { ChatMessage } from '../types/pdf';
 import type { ResolvedLanguageCode } from './i18n';
 
@@ -437,7 +437,11 @@ export interface AiPdfExportOptions {
 
 export async function generateAiAnswerPdfBytes(options: AiPdfExportOptions): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
-  doc.registerFontkit(fontkit);
+  try {
+    doc.registerFontkit(fontkit);
+  } catch {
+    // StandardFonts below remain usable if a browser cannot initialize fontkit.
+  }
 
   const unicodeFontUrl =
     options.language === 'ar'
@@ -457,13 +461,23 @@ export async function generateAiAnswerPdfBytes(options: AiPdfExportOptions): Pro
     unicodeFontBytes = new ArrayBuffer(0);
   }
 
+  let regular: PDFFont;
+  let bold: PDFFont;
+  if (unicodeFontBytes.byteLength) {
+    try {
+      regular = await doc.embedFont(new Uint8Array(unicodeFontBytes), { subset: true });
+      bold = regular;
+    } catch {
+      regular = await doc.embedFont(StandardFonts.Helvetica);
+      bold = await doc.embedFont(StandardFonts.HelveticaBold);
+    }
+  } else {
+    regular = await doc.embedFont(StandardFonts.Helvetica);
+    bold = await doc.embedFont(StandardFonts.HelveticaBold);
+  }
   const fonts: FontsBundle = {
-    regular: unicodeFontBytes.byteLength
-      ? await doc.embedFont(new Uint8Array(unicodeFontBytes), { subset: true })
-      : await doc.embedFont(StandardFonts.Helvetica),
-    bold: unicodeFontBytes.byteLength
-      ? await doc.embedFont(new Uint8Array(unicodeFontBytes), { subset: true })
-      : await doc.embedFont(StandardFonts.HelveticaBold),
+    regular,
+    bold,
     symbol: await doc.embedFont(StandardFonts.Symbol),
   };
 
