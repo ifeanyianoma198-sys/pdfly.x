@@ -70,6 +70,11 @@ interface AiAssistantViewProps {
   onOpenDocumentInReader: (doc: PdfDocumentRecord) => void;
   onOpenStudioProject?: (project: StudioProject) => void;
   chatRefreshToken?: number;
+  isAuthenticated?: boolean;
+  onRequireAuthForPoster?: (pendingPrompt: string) => void;
+  pendingPosterPrompt?: string | null;
+  onClearPendingPosterPrompt?: () => void;
+  onSyncChatThread?: (threadId: string, messages: ChatMessage[]) => void;
   onNotify: (type: 'success' | 'error' | 'info', msg: string) => void;
 }
 
@@ -130,9 +135,14 @@ export function AiAssistantView({
   onOpenDocumentInReader,
   onOpenStudioProject,
   chatRefreshToken = 0,
+  isAuthenticated = false,
+  onRequireAuthForPoster,
+  pendingPosterPrompt = null,
+  onClearPendingPosterPrompt,
+  onSyncChatThread,
   onNotify,
 }: AiAssistantViewProps) {
-  const { t } = useLanguage();
+  const { t, ext, resolvedLanguage } = useLanguage();
   const activeDocs = documents.filter((d) => !d.trashed && d.hasBlob !== false);
   const [selectedDocId, setSelectedDocId] = useState<string>(initialDocId || '');
   const [docTitle, setDocTitle] = useState('');
@@ -351,7 +361,7 @@ export function AiAssistantView({
     const trimmedPrompt = promptText.trim();
 
     if (!trimmedPrompt && imgsToSend.length === 0 && !docText && docPageImages.length === 0) {
-      onNotify('info', 'Type a question, attach an image, or select a PDF first.');
+      onNotify('info', ext.aiTypeFirstPrompt);
       return;
     }
 
@@ -396,7 +406,15 @@ export function AiAssistantView({
           : null;
 
       if (posterIntent) {
-        setBusyStatus(posterIntent === 'create' ? 'Designing your poster...' : 'Applying edits to your poster...');
+        if (!isAuthenticated && onRequireAuthForPoster) {
+          setMessages(priorMessages);
+          setInput(displayPrompt);
+          setBusy(false);
+          setBusyStatus('');
+          onRequireAuthForPoster(displayPrompt);
+          return;
+        }
+        setBusyStatus(posterIntent === 'create' ? ext.aiDesigningPoster : ext.aiEditingPoster);
         let targetProject: StudioProject | null = null;
         if (posterIntent === 'edit' && latestPosterMsg?.posterProjectId) {
           targetProject = await getStudioProject(latestPosterMsg.posterProjectId).catch(() => null);
@@ -415,6 +433,7 @@ export function AiAssistantView({
           activePage,
           mode: posterIntent === 'create' ? 'create' : 'edit',
           history: agentHistory,
+          language: resolvedLanguage,
           onStatus: (msg) => setBusyStatus(msg),
         });
 
@@ -455,11 +474,10 @@ export function AiAssistantView({
         const updated = [...nextHistory, assistantMsg];
         setMessages(updated);
         await saveChatHistory(storageKey, updated).catch(() => {});
+        onSyncChatThread?.(storageKey, updated);
         onNotify(
           'success',
-          posterIntent === 'create'
-            ? `Poster "${updatedProject.title}" created.`
-            : `Updated "${updatedProject.title}".`
+          posterIntent === 'create' ? ext.aiPosterCreated : ext.aiPosterUpdated
         );
         return;
       }
@@ -477,6 +495,7 @@ export function AiAssistantView({
           })),
           mode: effectiveMode,
           prompt: displayPrompt,
+          language: resolvedLanguage,
           images: imgsToSend.map((im) => ({ dataUrl: im.dataUrl, mimeType: im.mimeType })),
           history: priorMessages.slice(-8).map((m) => ({ role: m.role, content: m.content })),
         }),
@@ -486,35 +505,31 @@ export function AiAssistantView({
       try {
         data = rawText ? (JSON.parse(rawText) as typeof data) : {};
       } catch {
-        throw new Error(
-          res.status === 404
-            ? 'AI endpoint (/api/ai/assist) was not found. Redeploy with Vercel serverless functions and set GEMINI_API_KEY in Vercel Environment Variables.'
-            : `AI server returned an unexpected response (HTTP ${res.status}). Check your GEMINI_API_KEY and server logs.`
-        );
+        throw new Error(ext.aiErrorGeneric);
       }
       if (!res.ok) {
-        throw new Error(data.error || `AI request failed (HTTP ${res.status}).`);
+        throw new Error(data.error || ext.aiErrorGeneric);
       }
 
       if (data.type === 'quiz' && data.quiz) {
         setQuiz(data.quiz as GeneratedQuiz);
         setQuizAnswers({});
-        onNotify('success', 'Interactive quiz generated.');
+        onNotify('success', ext.aiCreateQuiz);
       } else {
         const assistantMsg: ChatMessage = {
           id: `a_${Date.now()}`,
           role: 'assistant',
-          content: data.text || 'No response returned.',
+          content: data.text || ext.aiErrorGeneric,
           createdAt: Date.now(),
           mode,
         };
         const updated = [...nextHistory, assistantMsg];
         setMessages(updated);
-        // Strip heavy image blobs from IndexedDB history if conversation is large? Keep small compressed thumbnails safely!
         await saveChatHistory(storageKey, updated).catch(() => {});
+        onSyncChatThread?.(storageKey, updated);
       }
     } catch (err) {
-      const errText = err instanceof Error ? err.message : 'Unable to reach AI assistant.';
+      const errText = err instanceof Error ? err.message : ext.aiErrorGeneric;
       onNotify('error', errText);
       if (mode !== 'quiz') {
         setMessages((prev) => [
@@ -522,7 +537,7 @@ export function AiAssistantView({
           {
             id: `e_${Date.now()}`,
             role: 'assistant',
-            content: `**Error:** ${errText}`,
+            content: `**${ext.errorPrefix}:** ${errText}`,
             createdAt: Date.now(),
           },
         ]);
@@ -533,21 +548,36 @@ export function AiAssistantView({
     }
   };
 
+  // Auto-resume a pending poster prompt immediately after user signs in
+  const pendingPosterRanRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!isAuthenticated || !pendingPosterPrompt || busy) return;
+    if (pendingPosterRanRef.current === pendingPosterPrompt) return;
+    pendingPosterRanRef.current = pendingPosterPrompt;
+    onClearPendingPosterPrompt?.();
+    const timer = window.setTimeout(() => {
+      pendingPosterRanRef.current = null;
+      void sendRequest('chat', pendingPosterPrompt);
+    }, 120);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAuthenticated, pendingPosterPrompt, busy]);
+
   const handleCopy = async (id: string, text: string) => {
     try {
       await navigator.clipboard.writeText(text);
       setCopiedId(id);
       setTimeout(() => setCopiedId(null), 1600);
-      onNotify('success', 'Answer copied.');
+      onNotify('success', ext.aiCopiedMsg);
     } catch {
-      onNotify('error', 'Could not access clipboard.');
+      onNotify('error', ext.aiClipboardError);
     }
   };
 
   const handleShareText = async (text: string) => {
     if (navigator.share) {
       try {
-        await navigator.share({ title: 'PDFLY AI Answer', text });
+        await navigator.share({ title: t.aiTitle, text });
         return;
       } catch (err) {
         if (err instanceof Error && err.name === 'AbortError') return;
@@ -567,7 +597,7 @@ export function AiAssistantView({
     document.body.appendChild(a);
     a.click();
     a.remove();
-    onNotify('success', 'Poster PNG downloaded.');
+    onNotify('success', ext.aiPosterDownloaded);
   };
 
   const handleSharePosterImage = async (dataUrl: string, title?: string) => {
@@ -591,13 +621,13 @@ export function AiAssistantView({
     try {
       const proj = await getStudioProject(projectId);
       if (!proj) {
-        onNotify('error', 'This poster project is no longer saved on this device.');
+        onNotify('error', ext.aiImageMissingProject);
         return;
       }
       setLightboxImage(null);
       onOpenStudioProject(proj);
     } catch {
-      onNotify('error', 'Could not open poster in PDFLY Studio.');
+      onNotify('error', ext.aiImageMissingProject);
     }
   };
 
@@ -659,6 +689,7 @@ export function AiAssistantView({
     setQuiz(null);
     setMenuOpen(false);
     await saveChatHistory(storageKey, []).catch(() => {});
+    onSyncChatThread?.(storageKey, []);
   };
 
   const quizScore = quiz
@@ -726,7 +757,7 @@ export function AiAssistantView({
               {t.aiTitle}
             </h1>
             <p className="text-xs text-[#6B7280] dark:text-[#9CA3AF] truncate">
-              Your intelligent document & study assistant
+              {ext.aiSubtitle}
             </p>
           </div>
         </div>
@@ -735,11 +766,11 @@ export function AiAssistantView({
           {messages.some((m) => m.role === 'assistant') && (
             <button
               onClick={openFullConversationExport}
-              title="Export full chat as A4 PDF"
+              title={ext.aiExportChat}
               className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-red-50 dark:bg-[#231618] text-[#DC2626] dark:text-red-400 border border-red-100 dark:border-red-900/40 hover:bg-red-100 dark:hover:bg-red-950/50 transition-colors"
             >
               <FileDown className="w-3.5 h-3.5" />
-              Export Chat
+              {ext.aiExportChat}
             </button>
           )}
 
@@ -755,70 +786,70 @@ export function AiAssistantView({
             {menuOpen && (
               <>
                 <div className="fixed inset-0 z-20" onClick={() => setMenuOpen(false)} />
-                <div className="absolute right-0 mt-1.5 w-56 z-30 rounded-xl bg-white dark:bg-[#191D24] border border-[#E5E7EB] dark:border-[#2A303B] shadow-xl p-1.5 space-y-0.5 text-xs">
+                <div className="absolute end-0 mt-1.5 w-56 z-30 rounded-xl bg-white dark:bg-[#191D24] border border-[#E5E7EB] dark:border-[#2A303B] shadow-xl p-1.5 space-y-0.5 text-xs">
                   <button
                     onClick={() => uploadPdfRef.current?.click()}
-                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left hover:bg-[#F3F4F6] dark:hover:bg-[#232833]"
+                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-start hover:bg-[#F3F4F6] dark:hover:bg-[#232833]"
                   >
                     <Upload className="w-3.5 h-3.5 text-[#DC2626]" />
-                    Attach PDF document
+                    {ext.aiAttachPdf}
                   </button>
                   <button
                     onClick={() => {
                       setMenuOpen(false);
                       uploadImgRef.current?.click();
                     }}
-                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left hover:bg-[#F3F4F6] dark:hover:bg-[#232833]"
+                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-start hover:bg-[#F3F4F6] dark:hover:bg-[#232833]"
                   >
                     <ImagePlus className="w-3.5 h-3.5 text-[#DC2626]" />
-                    Upload photo / homework
+                    {ext.aiUploadPhoto}
                   </button>
                   <button
                     onClick={() => {
                       setMenuOpen(false);
                       sendRequest('math', 'Identify and solve any mathematical, physics, or chemistry problems step by step with formulas.');
                     }}
-                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left hover:bg-[#F3F4F6] dark:hover:bg-[#232833]"
+                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-start hover:bg-[#F3F4F6] dark:hover:bg-[#232833]"
                   >
                     <Sigma className="w-3.5 h-3.5 text-[#DC2626]" />
-                    Step-by-step math & science
+                    {ext.aiStepByStep}
                   </button>
                   <button
                     onClick={() => {
                       setMenuOpen(false);
                       sendRequest('quiz', 'Create a 5-question multiple-choice quiz based on this document or topic.');
                     }}
-                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left hover:bg-[#F3F4F6] dark:hover:bg-[#232833]"
+                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-start hover:bg-[#F3F4F6] dark:hover:bg-[#232833]"
                   >
                     <ListChecks className="w-3.5 h-3.5 text-[#DC2626]" />
-                    Create practice quiz
+                    {ext.aiCreateQuiz}
                   </button>
                   <button
                     onClick={() => {
                       setMenuOpen(false);
                       sendRequest('extract', 'Extract key dates, names, numbers, action items, and main facts.');
                     }}
-                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left hover:bg-[#F3F4F6] dark:hover:bg-[#232833]"
+                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-start hover:bg-[#F3F4F6] dark:hover:bg-[#232833]"
                   >
                     <Table2 className="w-3.5 h-3.5 text-[#DC2626]" />
-                    Extract key details
+                    {ext.aiExtractDetails}
                   </button>
                   {messages.some((m) => m.role === 'assistant') && (
                     <>
                       <div className="my-1 border-t border-[#E5E7EB] dark:border-[#2A303B]" />
                       <button
                         onClick={openFullConversationExport}
-                        className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left hover:bg-[#F3F4F6] dark:hover:bg-[#232833]"
+                        className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-start hover:bg-[#F3F4F6] dark:hover:bg-[#232833]"
                       >
                         <FileDown className="w-3.5 h-3.5 text-[#DC2626]" />
-                        Export conversation as PDF
+                        {ext.aiExportAsPdf}
                       </button>
                       <button
                         onClick={clearHistory}
-                        className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30"
+                        className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-start text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
-                        New conversation
+                        {ext.aiNewConversation}
                       </button>
                     </>
                   )}
@@ -844,10 +875,10 @@ export function AiAssistantView({
               </div>
               <div className="space-y-1.5">
                 <h2 className="text-2xl font-semibold tracking-tight text-[#111827] dark:text-[#FFFFFF]">
-                  What would you like to do?
+                  {ext.aiEmptyTitle}
                 </h2>
                 <p className="text-sm text-[#6B7280] dark:text-[#9CA3AF]">
-                  Ask anything, snap handwritten questions, or analyze any PDF.
+                  {ext.aiEmptySubtitle}
                 </p>
               </div>
             </div>
@@ -863,15 +894,15 @@ export function AiAssistantView({
                   }
                   sendRequest('summarize', 'Provide a clear summary and key points of this document.');
                 }}
-                className="btn-tactile text-left p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#191D24] border border-[#E5E7EB] dark:border-[#282E38] hover:border-[#DC2626]/50 dark:hover:border-[#3F4756] surface-card space-y-3 disabled:opacity-50"
+                className="btn-tactile text-start p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#191D24] border border-[#E5E7EB] dark:border-[#282E38] hover:border-[#DC2626]/50 dark:hover:border-[#3F4756] surface-card space-y-3 disabled:opacity-50"
               >
                 <FileText className="w-5 h-5 text-[#DC2626] dark:text-[#E5E7EB]" />
                 <div>
                   <div className="text-[15px] font-semibold text-[#111827] dark:text-[#F9FAFB]">
-                    Summarise PDF
+                    {ext.aiCardSummarize}
                   </div>
                   <div className="text-xs text-[#6B7280] dark:text-[#9CA3AF] mt-0.5">
-                    {hasDocContext ? 'Get key points' : 'Attach a PDF to start'}
+                    {hasDocContext ? ext.aiCardSummarizeSub : ext.aiCardSummarizeSubEmpty}
                   </div>
                 </div>
               </button>
@@ -880,21 +911,21 @@ export function AiAssistantView({
                 disabled={busy || extracting}
                 onClick={() => {
                   if (!hasDocContext) {
-                    setInput('Explain this topic in simple terms: ');
+                    setInput(`${ext.aiCardExplain}: `);
                     composerRef.current?.focus();
                     return;
                   }
                   sendRequest('explain', 'Explain the most difficult concepts in this document in clear, simple terms.');
                 }}
-                className="btn-tactile text-left p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#191D24] border border-[#E5E7EB] dark:border-[#282E38] hover:border-[#DC2626]/50 dark:hover:border-[#3F4756] surface-card space-y-3 disabled:opacity-50"
+                className="btn-tactile text-start p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#191D24] border border-[#E5E7EB] dark:border-[#282E38] hover:border-[#DC2626]/50 dark:hover:border-[#3F4756] surface-card space-y-3 disabled:opacity-50"
               >
                 <BookOpen className="w-5 h-5 text-[#DC2626] dark:text-[#E5E7EB]" />
                 <div>
                   <div className="text-[15px] font-semibold text-[#111827] dark:text-[#F9FAFB]">
-                    Explain document
+                    {ext.aiCardExplain}
                   </div>
                   <div className="text-xs text-[#6B7280] dark:text-[#9CA3AF] mt-0.5">
-                    Understand difficult topics
+                    {ext.aiCardExplainSub}
                   </div>
                 </div>
               </button>
@@ -902,7 +933,7 @@ export function AiAssistantView({
               <button
                 disabled={busy || extracting}
                 onClick={() => setTranslateOpen((v) => !v)}
-                className={`btn-tactile text-left p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#191D24] border surface-card space-y-3 disabled:opacity-50 ${
+                className={`btn-tactile text-start p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#191D24] border surface-card space-y-3 disabled:opacity-50 ${
                   translateOpen
                     ? 'border-[#DC2626] ring-1 ring-[#DC2626]/20'
                     : 'border-[#E5E7EB] dark:border-[#282E38] hover:border-[#DC2626]/50 dark:hover:border-[#3F4756]'
@@ -911,10 +942,10 @@ export function AiAssistantView({
                 <Languages className="w-5 h-5 text-[#DC2626] dark:text-[#E5E7EB]" />
                 <div>
                   <div className="text-[15px] font-semibold text-[#111827] dark:text-[#F9FAFB]">
-                    Translate PDF
+                    {ext.aiCardTranslate}
                   </div>
                   <div className="text-xs text-[#6B7280] dark:text-[#9CA3AF] mt-0.5">
-                    Multiple languages
+                    {ext.aiCardTranslateSub}
                   </div>
                 </div>
               </button>
@@ -923,21 +954,21 @@ export function AiAssistantView({
                 disabled={busy || extracting}
                 onClick={() => {
                   if (!hasDocContext) {
-                    setInput('Create structured study notes on: ');
+                    setInput(`${ext.aiCardNotes}: `);
                     composerRef.current?.focus();
                     return;
                   }
                   sendRequest('study_notes', 'Create structured, exam-ready study notes from this document.');
                 }}
-                className="btn-tactile text-left p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#191D24] border border-[#E5E7EB] dark:border-[#282E38] hover:border-[#DC2626]/50 dark:hover:border-[#3F4756] surface-card space-y-3 disabled:opacity-50"
+                className="btn-tactile text-start p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#191D24] border border-[#E5E7EB] dark:border-[#282E38] hover:border-[#DC2626]/50 dark:hover:border-[#3F4756] surface-card space-y-3 disabled:opacity-50"
               >
                 <GraduationCap className="w-5 h-5 text-[#DC2626] dark:text-[#E5E7EB]" />
                 <div>
                   <div className="text-[15px] font-semibold text-[#111827] dark:text-[#F9FAFB]">
-                    Create study notes
+                    {ext.aiCardNotes}
                   </div>
                   <div className="text-xs text-[#6B7280] dark:text-[#9CA3AF] mt-0.5">
-                    Learn faster
+                    {ext.aiCardNotesSub}
                   </div>
                 </div>
               </button>
@@ -948,7 +979,7 @@ export function AiAssistantView({
               <div className="w-full rounded-2xl bg-white dark:bg-[#191D24] border border-[#E5E7EB] dark:border-[#282E38] p-4 space-y-3 animate-pdfly-in">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold text-[#111827] dark:text-[#F9FAFB]">
-                    Choose target language
+                    {ext.aiChooseTargetLang}
                   </span>
                   <button
                     onClick={() => setTranslateOpen(false)}
@@ -975,7 +1006,7 @@ export function AiAssistantView({
                             : `Translate the following into ${lang}:\n${input.trim()}`
                         );
                       }}
-                      className="px-3 py-2 text-xs font-medium text-left rounded-xl bg-[#F9FAFB] dark:bg-[#12151B] border border-[#E5E7EB] dark:border-[#2A303B] hover:border-[#DC2626] hover:text-[#DC2626] transition-colors"
+                      className="px-3 py-2 text-xs font-medium text-start rounded-xl bg-[#F9FAFB] dark:bg-[#12151B] border border-[#E5E7EB] dark:border-[#2A303B] hover:border-[#DC2626] hover:text-[#DC2626] transition-colors"
                     >
                       {lang}
                     </button>
@@ -987,31 +1018,36 @@ export function AiAssistantView({
             {/* Suggested Prompts */}
             <div className="w-full space-y-2.5">
               <div className="text-[11px] font-semibold tracking-[0.06em] uppercase text-[#6B7280] dark:text-[#9CA3AF] px-1">
-                Suggested Prompts
+                {ext.aiSuggestedTitle}
               </div>
               <div className="space-y-2">
-                {SUGGESTED_PROMPTS.map((item) => (
+                {[
+                  { label: ext.aiSuggestPoster, mode: 'poster' },
+                  { label: ext.aiSuggest1, mode: 'explain' },
+                  { label: ext.aiSuggest2, mode: 'math' },
+                  { label: ext.aiSuggest3, mode: 'extract' },
+                ].map((item) => (
                   <button
-                    key={item.label}
+                    key={item.mode}
                     disabled={busy || extracting}
                     onClick={() => {
+                      if (item.mode === 'poster') {
+                        sendRequest('chat', item.label);
+                        return;
+                      }
                       if (item.mode === 'math') {
-                        setInput('Solve step by step: ');
+                        setInput(`${item.label} `);
                         composerRef.current?.focus();
                         return;
                       }
                       if (!hasDocContext) {
-                        setInput(
-                          item.mode === 'explain'
-                            ? 'Explain in simple terms: '
-                            : 'Find the most important points about: '
-                        );
+                        setInput(`${item.label} `);
                         composerRef.current?.focus();
                         return;
                       }
                       sendRequest(item.mode, item.label);
                     }}
-                    className="w-full text-left px-4 py-3 rounded-2xl bg-white dark:bg-[#15181F] border border-[#E5E7EB] dark:border-[#282E38] hover:border-[#DC2626]/50 dark:hover:border-[#3F4756] text-sm font-medium text-[#111827] dark:text-[#F3F4F6] transition-colors disabled:opacity-50"
+                    className="w-full text-start px-4 py-3 rounded-2xl bg-white dark:bg-[#15181F] border border-[#E5E7EB] dark:border-[#282E38] hover:border-[#DC2626]/50 dark:hover:border-[#3F4756] text-sm font-medium text-[#111827] dark:text-[#F3F4F6] transition-colors disabled:opacity-50"
                   >
                     {item.label}
                   </button>
@@ -1081,7 +1117,7 @@ export function AiAssistantView({
                             className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold text-white bg-[#DC2626] hover:bg-[#B91C1C] transition-colors"
                           >
                             <Palette className="w-3 h-3" />
-                            Edit in Studio
+                            {ext.aiEditInStudio}
                           </button>
                         )}
                         <button
@@ -1089,14 +1125,14 @@ export function AiAssistantView({
                           className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold text-[#111827] dark:text-[#F3F4F6] bg-[#F3F4F6] dark:bg-[#232833] hover:bg-[#E5E7EB] dark:hover:bg-[#2E3442] transition-colors"
                         >
                           <Download className="w-3 h-3" />
-                          Download PNG
+                          {ext.aiDownloadPng}
                         </button>
                         <button
                           onClick={() => handleSharePosterImage(msg.images![0].dataUrl, msg.posterTitle)}
                           className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium text-[#6B7280] dark:text-[#9CA3AF] hover:bg-[#F3F4F6] dark:hover:bg-[#1E222A] hover:text-[#111827] dark:hover:text-white transition-colors"
                         >
                           <Share2 className="w-3 h-3" />
-                          Share
+                          {ext.share}
                         </button>
                       </>
                     )}
@@ -1109,7 +1145,7 @@ export function AiAssistantView({
                       ) : (
                         <Copy className="w-3 h-3" />
                       )}
-                      {copiedId === msg.id ? 'Copied' : 'Copy'}
+                      {copiedId === msg.id ? ext.copied : ext.copy}
                     </button>
                     {!msg.posterProjectId && (
                       <>
@@ -1119,21 +1155,21 @@ export function AiAssistantView({
                           className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium text-[#6B7280] dark:text-[#9CA3AF] hover:bg-[#F3F4F6] dark:hover:bg-[#1E222A] hover:text-[#111827] dark:hover:text-white transition-colors disabled:opacity-40"
                         >
                           <RefreshCw className="w-3 h-3" />
-                          Regenerate
+                          {ext.aiRegenerate}
                         </button>
                         <button
                           onClick={() => handleShareText(msg.content)}
                           className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium text-[#6B7280] dark:text-[#9CA3AF] hover:bg-[#F3F4F6] dark:hover:bg-[#1E222A] hover:text-[#111827] dark:hover:text-white transition-colors"
                         >
                           <Share2 className="w-3 h-3" />
-                          Share
+                          {ext.share}
                         </button>
                         <button
                           onClick={() => openSingleExport(idx)}
                           className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold text-[#DC2626] dark:text-red-400 bg-red-50/70 dark:bg-red-950/30 hover:bg-red-100 dark:hover:bg-red-950/50 transition-colors"
                         >
                           <FileDown className="w-3 h-3" />
-                          Export as PDF
+                          {ext.aiExportAsPdf}
                         </button>
                       </>
                     )}
@@ -1202,7 +1238,7 @@ export function AiAssistantView({
             {busy && (
               <div className="flex items-center gap-2.5 text-xs text-[#6B7280] dark:text-[#9CA3AF] px-2 py-1">
                 <Loader2 className="w-4 h-4 animate-spin text-[#DC2626]" />
-                {busyStatus || 'Thinking...'}
+                {busyStatus || ext.aiThinking}
               </div>
             )}
           </div>
@@ -1345,7 +1381,7 @@ export function AiAssistantView({
                     className="min-w-0 flex-1 bg-transparent text-[11px] font-medium text-[#374151] dark:text-[#D1D5DB] focus:outline-none truncate"
                   >
                     <option value="" className="dark:bg-[#191D24]">
-                      General AI (no PDF)
+                      {ext.aiGeneralMode}
                     </option>
                     {activeDocs.map((d) => (
                       <option key={d.id} value={d.id} className="dark:bg-[#191D24]">
@@ -1411,7 +1447,7 @@ export function AiAssistantView({
             </div>
             <button
               onClick={() => setLightboxImage(null)}
-              aria-label="Close preview"
+              aria-label={ext.aiClosePreview}
               className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center shrink-0 transition-colors"
             >
               <X className="w-5 h-5" />
@@ -1436,14 +1472,14 @@ export function AiAssistantView({
               className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white text-[#111827] text-xs sm:text-sm font-semibold hover:bg-gray-100 transition-colors"
             >
               <Download className="w-4 h-4" />
-              Download PNG
+              {ext.aiDownloadPng}
             </button>
             <button
               onClick={() => handleSharePosterImage(lightboxImage.dataUrl, lightboxImage.title)}
               className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white/15 text-white text-xs sm:text-sm font-semibold hover:bg-white/25 transition-colors"
             >
               <Share2 className="w-4 h-4" />
-              Share
+              {ext.share}
             </button>
             {lightboxImage.projectId && onOpenStudioProject && (
               <button
@@ -1451,7 +1487,7 @@ export function AiAssistantView({
                 className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#DC2626] text-white text-xs sm:text-sm font-semibold hover:bg-[#B91C1C] transition-colors"
               >
                 <Palette className="w-4 h-4" />
-                Edit in Studio
+                {ext.aiEditInStudio}
               </button>
             )}
           </div>

@@ -1300,8 +1300,7 @@ export function applyDocumentLanguage(code: AppLanguageCode): void {
   if (typeof document === 'undefined') return;
   const resolved = resolveLanguageCode(code);
   document.documentElement.lang = resolved;
-  // Keep UI layout stable LTR so switching to Arabic translates text cleanly without flipping the entire app sideways
-  document.documentElement.dir = 'ltr';
+  document.documentElement.dir = resolved === 'ar' ? 'rtl' : 'ltr';
 }
 
 export function getTranslations(selected: AppLanguageCode): TranslationStrings {

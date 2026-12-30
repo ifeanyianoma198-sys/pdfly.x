@@ -93,7 +93,7 @@ export function ProfileModal({
   onConnectDirectory,
   onNotify,
 }: ProfileModalProps) {
-  const { t } = useLanguage();
+  const { t, ext } = useLanguage();
   const [persisted, setPersisted] = useState<boolean>(false);
   const [requestingPersist, setRequestingPersist] = useState(false);
   const [copiedUid, setCopiedUid] = useState(false);
@@ -174,12 +174,12 @@ export function ProfileModal({
           <div className="flex items-center gap-2">
             <UserIcon className="w-4 h-4 text-[#DC2626]" />
             <h2 className="text-base font-semibold text-[#111827] dark:text-[#F9FAFB]">
-              Profile & Settings
+              {ext.profileTitle}
             </h2>
           </div>
           <button
             onClick={onClose}
-            aria-label="Close profile"
+            aria-label={ext.close}
             className="w-9 h-9 rounded-full hover:bg-[#F3F4F6] dark:hover:bg-[#1E2534] flex items-center justify-center"
           >
             <X className="w-4 h-4" />
@@ -204,22 +204,22 @@ export function ProfileModal({
               )}
               <div className="min-w-0 flex-1">
                 <div className="text-base font-semibold text-[#111827] dark:text-white truncate">
-                  {user ? user.displayName || 'PDFLY Account' : 'Guest (Local Mode)'}
+                  {user ? user.displayName || 'PDFLY' : ext.guestMode}
                 </div>
                 <div className="text-xs text-[#5B6472] dark:text-[#94A3B8] truncate">
-                  {user ? user.email || 'No email attached' : 'Sign in to view account info & cloud sync'}
+                  {user ? user.email || '—' : ext.guestSubtitle}
                 </div>
                 {user && (
                   <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                     {user.emailVerified ? (
                       <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 rounded-full">
                         <CheckCircle2 className="w-3 h-3" />
-                        Verified
+                        {ext.verified}
                       </span>
                     ) : (
                       <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 px-2 py-0.5 rounded-full">
                         <ShieldAlert className="w-3 h-3" />
-                        Unverified
+                        {ext.unverified}
                       </span>
                     )}
                     <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#4B5563] dark:text-[#CBD5E1] bg-white dark:bg-[#1A202E] border border-[#E5E7EB] dark:border-[#2C3547] px-2 py-0.5 rounded-full">
@@ -234,13 +234,13 @@ export function ProfileModal({
               <>
                 <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-[#E5E7EB] dark:border-[#252C3B] text-xs">
                   <div>
-                    <div className="text-[#6B7280] dark:text-[#94A3B8]">Member since</div>
+                    <div className="text-[#6B7280] dark:text-[#94A3B8]">{ext.memberSince}</div>
                     <div className="font-medium text-[#111827] dark:text-[#F1F5F9] mt-0.5">
                       {formatAccountDate(user.metadata?.creationTime)}
                     </div>
                   </div>
                   <div>
-                    <div className="text-[#6B7280] dark:text-[#94A3B8]">Last sign-in</div>
+                    <div className="text-[#6B7280] dark:text-[#94A3B8]">{ext.lastSignIn}</div>
                     <div className="font-medium text-[#111827] dark:text-[#F1F5F9] mt-0.5">
                       {formatAccountDate(user.metadata?.lastSignInTime)}
                     </div>
@@ -248,14 +248,14 @@ export function ProfileModal({
                   <div className="col-span-2 flex items-center justify-between gap-2 bg-white dark:bg-[#161B26] border border-[#E5E7EB] dark:border-[#252C3B] rounded-lg px-2.5 py-1.5">
                     <div className="min-w-0">
                       <span className="text-[10px] uppercase tracking-wider text-[#6B7280] dark:text-[#94A3B8]">
-                        User ID
+                        {ext.userIdLabel}
                       </span>
                       <div className="font-mono text-[11px] truncate">{user.uid}</div>
                     </div>
                     <button
                       type="button"
                       onClick={handleCopyUid}
-                      aria-label="Copy User ID"
+                      aria-label={ext.copy}
                       className="p-1.5 rounded-md hover:bg-[#F3F4F6] dark:hover:bg-[#232B3B] shrink-0"
                     >
                       {copiedUid ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
@@ -271,7 +271,7 @@ export function ProfileModal({
                     className="w-full h-9 rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 text-amber-800 dark:text-amber-200 text-xs font-semibold flex items-center justify-center gap-1.5"
                   >
                     <Mail className="w-3.5 h-3.5" />
-                    {sendingVerify ? 'Sending...' : 'Resend verification email'}
+                    {sendingVerify ? ext.sending : ext.resendVerification}
                   </button>
                 )}
 
@@ -308,7 +308,7 @@ export function ProfileModal({
                 className="w-full h-11 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-white text-sm font-semibold flex items-center justify-center gap-2"
               >
                 <LogIn className="w-4 h-4" />
-                Sign in / Create Account
+                {ext.signInCreateAccount}
               </button>
             )}
           </section>
@@ -318,7 +318,7 @@ export function ProfileModal({
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2 text-sm font-semibold">
                 <HardDrive className="w-4 h-4 text-[#DC2626]" />
-                Device Storage & Access
+                {ext.deviceStorageTitle}
               </div>
               <span
                 className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full ${
@@ -328,7 +328,7 @@ export function ProfileModal({
                 }`}
               >
                 <Shield className="w-3 h-3" />
-                {persisted ? 'Persistent' : 'Standard'}
+                {persisted ? ext.persistent : ext.standard}
               </span>
             </div>
 
@@ -371,7 +371,7 @@ export function ProfileModal({
                   className="w-full h-10 rounded-xl bg-[#111827] dark:bg-white text-white dark:text-[#111827] text-xs font-semibold flex items-center justify-center gap-2"
                 >
                   <Shield className="w-3.5 h-3.5" />
-                  {requestingPersist ? 'Requesting...' : 'Grant Persistent Storage Access'}
+                  {requestingPersist ? ext.requesting : ext.grantStorage}
                 </button>
               )}
               <div className="grid grid-cols-2 gap-2">
@@ -385,7 +385,7 @@ export function ProfileModal({
                     className="h-10 rounded-xl border border-[#E5E7EB] dark:border-[#2B3344] hover:border-[#DC2626] text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <FolderOpen className="w-3.5 h-3.5 text-[#DC2626]" />
-                    Access Folder
+                    {ext.accessFolder}
                   </button>
                 ) : (
                   <label
@@ -411,20 +411,20 @@ export function ProfileModal({
                 </label>
               </div>
               <p className="text-[11px] leading-snug text-[#6B7280] dark:text-[#94A3B8]">
-                For security, phones and browsers let you pick which files or folders an app can read. Granting persistent storage protects your saved PDFs from being cleared automatically.
+                {ext.storagePrivacyNote}
               </p>
             </div>
           </section>
 
           {/* Theme (Follows Phone Settings by default) */}
           <section className="rounded-2xl border border-[#E5E7EB] dark:border-[#252C3B] p-4 space-y-3">
-            <div className="text-sm font-semibold">Appearance</div>
+            <div className="text-sm font-semibold">{ext.appearanceTitle}</div>
             <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-[#F3F4F6] dark:bg-[#0F131C]">
               {(
                 [
-                  { id: 'system', label: 'System', icon: Monitor },
-                  { id: 'light', label: 'Light', icon: Sun },
-                  { id: 'dark', label: 'Dark', icon: Moon },
+                  { id: 'system', label: ext.themeSystem, icon: Monitor },
+                  { id: 'light', label: ext.themeLight, icon: Sun },
+                  { id: 'dark', label: ext.themeDark, icon: Moon },
                 ] as const
               ).map((opt) => {
                 const Icon = opt.icon;
@@ -447,7 +447,7 @@ export function ProfileModal({
               })}
             </div>
             <p className="text-[11px] text-[#6B7280] dark:text-[#94A3B8]">
-              System matches your phone or computer dark/light mode automatically.
+              {ext.themeSystemNote}
             </p>
           </section>
 
@@ -475,15 +475,15 @@ export function ProfileModal({
           >
             <span className="flex items-center gap-2.5">
               <FileText className="w-4 h-4 text-[#DC2626]" />
-              Terms &amp; Privacy Policy
+              {ext.termsAndPrivacy}
             </span>
-            <span className="text-xs text-[#6B7280] dark:text-[#94A3B8]">View</span>
+            <span className="text-xs text-[#6B7280] dark:text-[#94A3B8]">{ext.view}</span>
           </button>
 
           {user && (
             <div className="flex items-center justify-center gap-1.5 text-[11px] text-[#6B7280] dark:text-[#94A3B8]">
               <Cloud className="w-3.5 h-3.5 text-[#DC2626]" />
-              {user.emailVerified ? t.cloudSyncActive : 'Verify email to enable cloud sync'}
+              {user.emailVerified ? t.cloudSyncActive : ext.verifyEmailForSync}
             </div>
           )}
         </div>

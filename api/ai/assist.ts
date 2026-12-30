@@ -18,91 +18,76 @@ interface IncomingImage {
 
 const ALLOWED_IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
 
+const AI_LANGUAGE_NAMES: Record<string, string> = {
+  en: 'English',
+  ar: 'Arabic',
+  es: 'Spanish',
+  pt: 'Portuguese',
+  fr: 'French',
+  ko: 'Korean',
+  ja: 'Japanese',
+  id: 'Indonesian',
+  de: 'German',
+};
+
+function resolveAiLanguage(raw: unknown): { code: string; name: string } {
+  const c = typeof raw === 'string' ? raw.trim().toLowerCase().split('-')[0] : 'en';
+  return c in AI_LANGUAGE_NAMES ? { code: c, name: AI_LANGUAGE_NAMES[c] } : { code: 'en', name: 'English' };
+}
+
+function buildLanguageDirective(lang: { code: string; name: string }, isTranslateMode = false): string {
+  if (isTranslateMode) {
+    return `LANGUAGE RULE: Translate into the user's requested target language, or ${lang.name} (${lang.code}) if unspecified.`;
+  }
+  return `MANDATORY OUTPUT LANGUAGE: Write 100% of your entire response (headings, labels, explanations, summaries, quiz items, and notes) strictly in ${lang.name} (${lang.code}). NEVER switch back to English unless explicitly requested.`;
+}
+
 const MODE_PROMPTS: Record<string, string> = {
-  chat: 'Answer the user question thoroughly, clearly, and accurately like an expert tutor. Explain concepts in plain language with helpful examples. If solving a problem or reading an attached image/scanned PDF, show every step clearly without skipping intermediate work.',
+  chat: 'Answer clearly and accurately like an expert tutor. DO NOT output GIVEN DATA / FORMULA / FINAL ANSWER headings for conceptual, general, writing, or non-calculation questions. Only use step-by-step GIVEN DATA and FORMULA sections when solving an actual math/physics/chemistry/engineering calculation problem.',
   summarize:
-    'Provide a comprehensive, well-structured summary of the document: start with a clear overview, then break down every main section and key takeaway with page references where identifiable.',
+    'Provide a comprehensive, well-structured summary of the document with page references where identifiable.',
   key_points:
-    'Distill this document into clear, informative bulleted key points grouped logically by topic, with brief explanations and page references where identifiable.',
+    'Distill this document into clear, informative bulleted key points grouped logically by topic.',
   explain:
-    'Explain every concept, section, term, or problem in depth using simple, easy-to-follow language. Start with a plain-English overview, break down each idea step by step, include concrete examples or analogies to make hard concepts click, and end with a concise Key Takeaways recap.',
+    'Explain concepts clearly in simple language with concrete examples and a brief Key Takeaways recap.',
   translate:
-    'Translate the content accurately and naturally into the language requested by the user while preserving headings, structure, numbers, formulas, and page references.',
+    'Translate the content accurately and naturally while preserving headings, structure, numbers, formulas, and page references.',
   extract:
-    'Extract important structured information clearly: key dates, names/entities, figures/metrics, formulas, action items, and main conclusions, with brief context for each.',
+    'Extract key dates, names/entities, figures/metrics, action items, and main conclusions clearly.',
   study_notes:
-    'Create thorough, exam-ready study notes with structured headings, plain-English explanations, core definitions, key formulas (explaining every variable), worked examples, and a quick review summary.',
-  math: `STRICT QUESTION AND SOLUTION MODE. Use ONLY this exact structure with NO intro, NO outro, and NO extra commentary:
-
+    'Create structured, exam-ready study notes with headings, definitions, worked examples, and a review summary.',
+  math: `STRICT QUESTION AND SOLUTION MODE (for calculation/quantitative problems ONLY). Translate these 5 headings into the mandatory output language:
 ## QUESTION
-Extract and transcribe the COMPLETE original question verbatim from the user's text, uploaded image, or PDF (preserving exact wording, numbers, symbols, units, and all sub-questions). NEVER replace it with "Solve only", "Question", or a placeholder. NEVER invent, rewrite, or generate a different question. If part of the question is unreadable, write [unreadable: brief location] instead of guessing.
-
 ## GIVEN DATA
-List ONLY the relevant values and conditions explicitly stated in the question, with units. (If none are given, write "None explicitly stated.")
-
 ## FORMULA
-State ONLY the formula(s) required to solve the question.
-
 ## SOLUTION
-Provide the actual calculations step by step:
-- Show the formula before substitution.
-- Substitute the exact given values with units.
-- Show intermediate calculations clearly without skipping important steps.
-- Explain important steps briefly.
-- Answer every part/sub-question.
-- If information is missing or insufficient, state clearly what is missing instead of fabricating values.
-
-## FINAL ANSWER
-State the exact final answer clearly with its proper unit.`,
+## FINAL ANSWER`,
   quiz:
-    'Generate a practice quiz based strictly on the provided document, image, or topic, with clear teaching explanations for each correct answer.',
+    'Generate a practice quiz based strictly on the provided document, image, or topic, with clear explanations.',
   transcribe:
-    'Transcribe the EXACT content shown in the image verbatim and neatly. Preserve original wording, spelling, punctuation, capitalization, headings, numbering, bullet lists, tables, and formulas.',
+    'Transcribe the EXACT content shown in the image verbatim and neatly.',
   reconstruct:
-    'Analyze the document layout, preserve every image/logo/diagram/table position, decipher handwriting carefully, fix obvious spelling/grammar/punctuation errors without changing names/numbers/dates/prices, and output structured positioned blocks as JSON.',
+    'Analyze the document layout, preserve visual elements, decipher handwriting carefully, and output structured positioned blocks as JSON.',
 };
 
 const BASE_SYSTEM_INSTRUCTION = `You are a precise, accurate tutor and document assistant.
 
 CORE RULES:
 1. Answer general knowledge, academic questions, AND document questions directly and accurately.
-2. When solving ANY Mathematics, Physics, Chemistry, Biology, Engineering, Accounting, or quantitative question (typed, from an image, or from a PDF), ALWAYS follow STRICT QUESTION AND SOLUTION MODE using these EXACT headings in order:
-   ## QUESTION
-   [Complete original question extracted verbatim — exact wording, numbers, symbols, and all sub-questions. NEVER write "Solve only", placeholders, or a different/assumed question. Mark unclear parts as [unreadable] instead of guessing.]
+2. STRICTLY CONDITIONAL SOLVING FORMAT:
+   - ONLY use the structured headings (QUESTION / GIVEN DATA / FORMULA / SOLUTION / FINAL ANSWER, translated into the active output language) when the user is ACTUALLY asking you to solve a numerical/quantitative calculation problem OR in explicit math solving mode.
+   - For ALL other questions (chat, concepts, explanations, essays, summaries, advice, document Q&A, greetings), NEVER output "GIVEN DATA" or "FORMULA" headings!
+3. Never add unrequested greetings, fake problem statements, or filler phrases.
+4. Read attached PDF page images and photos directly; never tell the user to run OCR when images are provided.
+5. Format cleanly with Markdown headings, bullets, and bold highlights. Use plain Unicode math (x², √(x), π, ×, ÷, →) instead of LaTeX.`;
 
-   ## GIVEN DATA
-   [Only relevant values extracted from the question with units.]
-
-   ## FORMULA
-   [Exact formula(s) required.]
-
-   ## SOLUTION
-   [Formula before substitution -> exact substituted values -> intermediate steps with units -> brief reason for important steps -> answer every sub-question -> verify arithmetic. If data is missing, state what is missing instead of inventing it.]
-
-   ## FINAL ANSWER
-   [Clear final answer with proper unit.]
-3. STRICTLY FORBIDDEN filler phrases — NEVER write:
-   - "Based on the image provided..."
-   - "Here is the complete step-by-step solution."
-   - "Let's solve this problem."
-   - "Since the prompt ends abruptly..."
-   - Assumptions about what the question might be asking
-   - Unrequested textbook explanations or background essays
-   - Fake or unrelated problem statements
-   - Unnecessary introductions, greetings, conclusions, or generated dates
-4. For conceptual (non-calculation) questions, explain clearly and concisely without unnecessary preamble or filler.
-5. When PDF document text or rendered PDF page images are attached AND relevant:
-   - Read all printed or handwritten text, equations, tables, labels, and diagrams directly from the attached page images/text.
-   - NEVER claim a page has no selectable text or tell the user to run OCR when its page image is attached.
-   - If the user asks an unrelated general/academic question while a PDF is selected, answer their question directly.
-6. Format cleanly with Markdown headings, bullet lists, numbered steps, and bold highlights. NEVER use LaTeX delimiters or commands ($...$, $$...$$, \\frac, \\text, \\times, \\sqrt); always write crisp plain Unicode math (e.g. a = (v - v₀) / t, s = v₀t + ½at², x² + y² = r², √(x), π, Δ, θ, ×, ÷, →, 5 m/s²).`;
-
-function stripAiBoilerplate(raw: string): string {
+function stripAiBoilerplate(raw: string, isMathMode: boolean): string {
   let text = (raw || '').trim();
-  // If structured output starts later in the response, drop any leading chatty preamble
-  const qIdx = text.search(/^#{1,3}\s*QUESTION\b|^\*\*QUESTION\*\*/im);
-  if (qIdx > 0) {
-    text = text.slice(qIdx).trim();
+  if (isMathMode) {
+    const qIdx = text.search(/^#{1,3}\s*(?:QUESTION|السؤال|PREGUNTA|PERGUNTA|FRAGE|질문|質問|PERTANYAAN)\b/im);
+    if (qIdx > 0) {
+      text = text.slice(qIdx).trim();
+    }
   }
   const lines = text.split(/\r?\n/);
   const dropPatterns = [
@@ -263,6 +248,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return;
     }
 
+    const lang = resolveAiLanguage(body.language);
     const fullDocText =
       typeof body.documentText === 'string' ? body.documentText.slice(0, 60000) : '';
     const compactDocText = fullDocText.slice(0, 22000);
@@ -470,8 +456,7 @@ Start immediately with the very first word visible on the page and end with the 
         return {
           model,
           input: content,
-          system_instruction:
-            'Create concise, accurate multiple-choice quizzes grounded in the provided document, image, or topic. Return JSON only matching the schema. Include the source page/section in each explanation when available.',
+          system_instruction: `${buildLanguageDirective(lang)}\nCreate concise, accurate multiple-choice quizzes grounded in the provided document, image, or topic. Return JSON only matching the schema. Include the source page/section in each explanation when available.`,
           response_format: {
             type: 'text',
             mime_type: 'application/json',
@@ -565,7 +550,7 @@ Start immediately with the very first word visible on the page and end with the 
       return {
         model,
         input: inputPayload,
-        system_instruction: BASE_SYSTEM_INSTRUCTION,
+        system_instruction: `${buildLanguageDirective(lang, mode === 'translate')}\n\n${BASE_SYSTEM_INSTRUCTION}`,
         generation_config: { thinking_level: thinkingLevel },
         store: false,
       };
@@ -576,7 +561,7 @@ Start immediately with the very first word visible on the page and end with the 
       res.status(502).json({ error: 'The AI assistant returned an empty response. Please try again.' });
       return;
     }
-    const answer = stripAiBoilerplate(rawAnswer);
+    const answer = stripAiBoilerplate(rawAnswer, mode === 'math');
 
     res.status(200).json({ type: 'text', text: answer });
   } catch (error) {

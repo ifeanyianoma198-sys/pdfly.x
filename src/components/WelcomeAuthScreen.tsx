@@ -8,7 +8,8 @@ import {
   signInWithEmailAccount,
   signInWithGoogleAccount,
 } from '../lib/firebase';
-import { getTranslations, type AppLanguageCode } from '../lib/i18n';
+import { getTranslations, resolveLanguageCode, type AppLanguageCode } from '../lib/i18n';
+import { getExtendedStrings } from '../lib/i18nExtras';
 import {
   TermsModal,
   hasAcceptedTerms,
@@ -16,10 +17,17 @@ import {
   type LegalDocTab,
 } from './TermsModal';
 
+export type AuthScreenMode = 'welcome' | 'email-signin' | 'email-signup';
+
 interface WelcomeAuthScreenProps {
   language: AppLanguageCode;
+  initialMode?: AuthScreenMode;
+  mandatory?: boolean;
+  headlineOverride?: string;
+  subtitleOverride?: string;
   onAuthenticated: (user: User, isNewAccount?: boolean) => void;
   onSkip: () => void;
+  onCancelMandatory?: () => void;
   onOpenLanguage: () => void;
   onNotify: (type: 'success' | 'error' | 'info', message: string) => void;
 }
@@ -119,13 +127,19 @@ function formatAuthError(err: unknown): string {
 
 export function WelcomeAuthScreen({
   language,
+  initialMode = 'welcome',
+  mandatory = false,
+  headlineOverride,
+  subtitleOverride,
   onAuthenticated,
   onSkip,
+  onCancelMandatory,
   onOpenLanguage,
   onNotify,
 }: WelcomeAuthScreenProps) {
   const t = getTranslations(language);
-  const [mode, setMode] = useState<'welcome' | 'email-signin' | 'email-signup'>('welcome');
+  const ext = getExtendedStrings(resolveLanguageCode(language));
+  const [mode, setMode] = useState<AuthScreenMode>(initialMode);
   const [busy, setBusy] = useState<'google' | 'email' | 'reset' | null>(null);
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -135,6 +149,8 @@ export function WelcomeAuthScreen({
   const [termsError, setTermsError] = useState(false);
   const [termsOpen, setTermsOpen] = useState(false);
   const [termsTab, setTermsTab] = useState<LegalDocTab>('terms');
+
+  const handleCloseAction = mandatory ? (onCancelMandatory || onSkip) : onSkip;
 
   const openLegalDoc = (targetTab: LegalDocTab) => {
     setTermsTab(targetTab);
@@ -154,7 +170,7 @@ export function WelcomeAuthScreen({
       return true;
     }
     setTermsError(true);
-    setFormError('Please read and agree to the Terms & Conditions and Privacy Policy to continue.');
+    setFormError(ext.termsRequiredError);
     return false;
   };
 
@@ -179,7 +195,7 @@ export function WelcomeAuthScreen({
     e.preventDefault();
     setFormError('');
     if (!email.trim() || !password) {
-      setFormError('Please enter your email and password.');
+      setFormError(ext.enterEmailPasswordError);
       return;
     }
     if (!ensureTermsAccepted()) return;
@@ -202,7 +218,7 @@ export function WelcomeAuthScreen({
   const handlePasswordReset = async () => {
     setFormError('');
     if (!email.trim()) {
-      setFormError('Enter your email address above first.');
+      setFormError(ext.enterEmailFirstError);
       return;
     }
     setBusy('reset');
@@ -235,9 +251,9 @@ export function WelcomeAuthScreen({
           {/* Top-right Skip / Close button on mobile */}
           <button
             type="button"
-            onClick={onSkip}
-            aria-label={t.continueWithoutAccount}
-            className="lg:hidden absolute top-4 right-4 w-11 h-11 rounded-full bg-black/55 hover:bg-black/75 backdrop-blur-md text-white flex items-center justify-center transition-colors border border-white/15"
+            onClick={handleCloseAction}
+            aria-label={mandatory ? ext.close : t.continueWithoutAccount}
+            className="lg:hidden absolute top-4 end-4 w-11 h-11 rounded-full bg-black/55 hover:bg-black/75 backdrop-blur-md text-white flex items-center justify-center transition-colors border border-white/15"
           >
             <X className="w-5 h-5" />
           </button>
@@ -248,9 +264,9 @@ export function WelcomeAuthScreen({
           {/* Top-right Skip / Close button on desktop */}
           <button
             type="button"
-            onClick={onSkip}
-            aria-label={t.continueWithoutAccount}
-            className="hidden lg:flex absolute top-6 right-8 w-11 h-11 rounded-full bg-white/10 hover:bg-white/20 text-white items-center justify-center transition-colors border border-white/10"
+            onClick={handleCloseAction}
+            aria-label={mandatory ? ext.close : t.continueWithoutAccount}
+            className="hidden lg:flex absolute top-6 end-8 w-11 h-11 rounded-full bg-white/10 hover:bg-white/20 text-white items-center justify-center transition-colors border border-white/10"
           >
             <X className="w-5 h-5" />
           </button>
@@ -265,10 +281,10 @@ export function WelcomeAuthScreen({
               <>
                 <div className="space-y-3 mb-10">
                   <h1 className="text-[28px] sm:text-4xl font-bold tracking-[-0.025em] leading-tight text-white [text-wrap:balance]">
-                    {t.welcomeTitle}
+                    {headlineOverride || t.welcomeTitle}
                   </h1>
                   <p className="text-[15px] sm:text-base leading-relaxed text-[#D1D5DB]">
-                    {t.welcomeSubtitle}
+                    {subtitleOverride || t.welcomeSubtitle}
                   </p>
                 </div>
 
@@ -339,34 +355,36 @@ export function WelcomeAuthScreen({
                     {acceptedTerms && <Check className="w-3.5 h-3.5 stroke-[3]" />}
                   </button>
                   <p className="text-[12.5px] leading-snug text-[#D1D5DB]">
-                    I agree to the{' '}
+                    {ext.legalAgreePrefix}{' '}
                     <button
                       type="button"
                       onClick={() => openLegalDoc('terms')}
                       className="text-white underline decoration-white/40 underline-offset-2 hover:text-[#FCA5A5] font-medium transition-colors"
                     >
-                      Terms &amp; Conditions
+                      {ext.legalTermsTab}
                     </button>{' '}
-                    and{' '}
+                    {ext.legalAnd}{' '}
                     <button
                       type="button"
                       onClick={() => openLegalDoc('privacy')}
                       className="text-white underline decoration-white/40 underline-offset-2 hover:text-[#FCA5A5] font-medium transition-colors"
                     >
-                      Privacy Policy
+                      {ext.legalPrivacyTab}
                     </button>
                     .
                   </p>
                 </div>
 
                 <div className="mt-7 flex flex-col items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={onSkip}
-                    className="h-11 px-6 rounded-full border border-white/25 hover:border-white/45 hover:bg-white/5 text-white text-sm font-medium transition-colors whitespace-nowrap"
-                  >
-                    {t.continueWithoutAccount}
-                  </button>
+                  {!mandatory && (
+                    <button
+                      type="button"
+                      onClick={onSkip}
+                      className="h-11 px-6 rounded-full border border-white/25 hover:border-white/45 hover:bg-white/5 text-white text-sm font-medium transition-colors whitespace-nowrap"
+                    >
+                      {t.continueWithoutAccount}
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={onOpenLanguage}
@@ -461,21 +479,21 @@ export function WelcomeAuthScreen({
                       {acceptedTerms && <Check className="w-3.5 h-3.5 stroke-[3]" />}
                     </button>
                     <p className="text-[12.5px] leading-snug text-[#D1D5DB]">
-                      I agree to the{' '}
+                      {ext.legalAgreePrefix}{' '}
                       <button
                         type="button"
                         onClick={() => openLegalDoc('terms')}
                         className="text-white underline decoration-white/40 underline-offset-2 hover:text-[#FCA5A5] font-medium transition-colors"
                       >
-                        Terms &amp; Conditions
+                        {ext.legalTermsTab}
                       </button>{' '}
-                      and{' '}
+                      {ext.legalAnd}{' '}
                       <button
                         type="button"
                         onClick={() => openLegalDoc('privacy')}
                         className="text-white underline decoration-white/40 underline-offset-2 hover:text-[#FCA5A5] font-medium transition-colors"
                       >
-                        Privacy Policy
+                        {ext.legalPrivacyTab}
                       </button>
                       .
                     </p>

@@ -81,7 +81,7 @@ export function HomeDashboard({
   onNotify,
   onOpenStudioProject,
 }: HomeDashboardProps) {
-  const { t } = useLanguage();
+  const { t, ext } = useLanguage();
   const [search, setSearch] = useState('');
   const [tab, setTab] = useState<'recent' | 'opened' | 'starred'>('recent');
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
@@ -253,11 +253,27 @@ export function HomeDashboard({
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-3">
           {QUICK_TOOLS.map((tool) => {
             const Icon = tool.icon;
+            const localized =
+              tool.id === 'qr-scanner'
+                ? { label: ext.quickToolQr, desc: ext.quickToolQrDesc }
+                : tool.id === 'merge'
+                  ? { label: ext.quickToolMerge, desc: ext.quickToolMergeDesc }
+                  : tool.id === 'split'
+                    ? { label: ext.quickToolSplit, desc: ext.quickToolSplitDesc }
+                    : tool.id === 'compress'
+                      ? { label: ext.quickToolCompress, desc: ext.quickToolCompressDesc }
+                      : tool.id === 'pdf-to-word'
+                        ? { label: ext.quickToolWord, desc: ext.quickToolWordDesc }
+                        : tool.id === 'protect'
+                          ? { label: ext.quickToolProtect, desc: ext.quickToolProtectDesc }
+                          : tool.id === 'scan'
+                            ? { label: ext.quickToolScan, desc: ext.quickToolScanDesc }
+                            : { label: tool.label, desc: tool.desc };
             return (
               <button
                 key={tool.id}
                 onClick={() => (tool.id === 'scan' ? onNavigate('scan') : onOpenTool(tool.id))}
-                className="group btn-tactile surface-card surface-card-hover text-left p-4 bg-white dark:bg-[#161920] border border-[#E5E7EB] dark:border-[#262B36] hover:border-[#DC2626]/50 dark:hover:border-red-500/50 rounded-2xl min-h-[104px] flex flex-col justify-between"
+                className="group btn-tactile surface-card surface-card-hover text-start p-4 bg-white dark:bg-[#161920] border border-[#E5E7EB] dark:border-[#262B36] hover:border-[#DC2626]/50 dark:hover:border-red-500/50 rounded-2xl min-h-[104px] flex flex-col justify-between"
               >
                 <div className="flex items-center justify-between w-full">
                   <div className="w-9 h-9 rounded-xl bg-red-50 dark:bg-red-950/40 group-hover:bg-[#DC2626] flex items-center justify-center transition-colors">
@@ -267,10 +283,10 @@ export function HomeDashboard({
                 </div>
                 <div className="mt-3">
                   <div className="text-[13px] font-semibold text-[#111827] dark:text-[#F9FAFB] truncate">
-                    {tool.label}
+                    {localized.label}
                   </div>
                   <div className="text-[11px] text-[#6B7280] dark:text-[#9CA3AF] truncate mt-0.5">
-                    {tool.desc}
+                    {localized.desc}
                   </div>
                 </div>
               </button>

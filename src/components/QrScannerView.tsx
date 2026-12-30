@@ -925,7 +925,10 @@ export function QrScannerView({
       {(tab === 'qr' || tab === 'barcode') && (
         <div className="rounded-3xl bg-[#05070A] border border-[#1B202C] overflow-hidden px-4 py-6 sm:p-8 flex flex-col items-center gap-5 text-white shadow-2xl">
           {/* Clean Rounded Viewfinder */}
-          <div className="relative w-full max-w-md aspect-[4/3] rounded-[28px] overflow-hidden bg-[#0D0B0A] flex items-center justify-center ring-1 ring-white/10 shadow-[0_20px_60px_-20px_rgba(239,68,68,0.28)]">
+          <div
+            dir="ltr"
+            className="relative w-full max-w-md aspect-[4/3] rounded-[28px] overflow-hidden bg-[#0D0B0A] flex items-center justify-center ring-1 ring-white/10 shadow-[0_20px_60px_-20px_rgba(239,68,68,0.28)]"
+          >
             <video ref={videoRef} playsInline muted className="w-full h-full object-cover" />
 
             {/* Subtle Edge Vignette */}

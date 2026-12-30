@@ -117,3 +117,21 @@ export async function deleteStudioProject(id: string): Promise<void> {
     tx.onerror = () => reject(tx.error || new Error('Failed to delete design project.'));
   });
 }
+
+export function clearAppResumeState(): void {
+  try {
+    localStorage.removeItem(APP_RESUME_STATE_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export async function clearAllStudioProjects(): Promise<void> {
+  const db = await openStudioDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_PROJECTS, 'readwrite');
+    tx.objectStore(STORE_PROJECTS).clear();
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error || new Error('Failed to clear design projects.'));
+  });
+}

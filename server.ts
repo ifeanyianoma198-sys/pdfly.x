@@ -115,27 +115,123 @@ async function createWithFallback(
   throw lastError;
 }
 
+const AI_LANGUAGE_NAMES: Record<string, string> = {
+  en: 'English',
+  ar: 'Arabic',
+  es: 'Spanish',
+  pt: 'Portuguese',
+  fr: 'French',
+  ko: 'Korean',
+  ja: 'Japanese',
+  id: 'Indonesian',
+  de: 'German',
+};
+
+function resolveAiLanguage(raw: unknown): { code: string; name: string } {
+  const c = typeof raw === 'string' ? raw.trim().toLowerCase().split('-')[0] : 'en';
+  if (c in AI_LANGUAGE_NAMES) {
+    return { code: c, name: AI_LANGUAGE_NAMES[c] };
+  }
+  return { code: 'en', name: 'English' };
+}
+
+function buildLanguageDirective(lang: { code: string; name: string }, isTranslateMode = false): string {
+  if (isTranslateMode) {
+    return `LANGUAGE RULE: If the user specifies a target language, translate into that target language. Otherwise translate into ${lang.name} (${lang.code}). Write any brief labels or headings in ${lang.name}.`;
+  }
+  return `MANDATORY OUTPUT LANGUAGE: You MUST write 100% of your entire response (every heading, label, explanation, summary, bullet, quiz question/option/explanation, poster text, and note) strictly in ${lang.name} (${lang.code}). NEVER switch back to English unless the user explicitly asks you to translate into English.`;
+}
+
+function localizedApiError(langCode: string, key: 'missing_key' | 'empty_prompt' | 'empty_response' | 'quota' | 'auth'): string {
+  const table: Record<string, Record<typeof key, string>> = {
+    ar: {
+      missing_key: 'مفتاح GEMINI_API_KEY غير مُعدّ في متغيرات البيئة.',
+      empty_prompt: 'يرجى كتابة سؤال أو إرفاق صورة أو رفع ملف PDF أولاً.',
+      empty_response: 'أعاد المساعد الذكي استجابة فارغة. يرجى المحاولة مرة أخرى.',
+      quota: 'تم الوصول إلى حد الاستخدام في Gemini API. انتظر قليلاً ثم أعد المحاولة.',
+      auth: 'خطأ في صلاحيات مفتاح GEMINI_API_KEY.',
+    },
+    es: {
+      missing_key: 'GEMINI_API_KEY no está configurada en las variables de entorno.',
+      empty_prompt: 'Escribe una pregunta, adjunta una imagen o sube un PDF primero.',
+      empty_response: 'El asistente IA devolvió una respuesta vacía. Inténtalo de nuevo.',
+      quota: 'Se alcanzó el límite de Gemini API. Espera un momento e inténtalo de nuevo.',
+      auth: 'Error de permisos en la clave GEMINI_API_KEY.',
+    },
+    fr: {
+      missing_key: 'GEMINI_API_KEY n’est pas configurée dans les variables d’environnement.',
+      empty_prompt: 'Veuillez écrire une question, joindre une image ou importer un PDF.',
+      empty_response: 'L’assistant IA a renvoyé une réponse vide. Veuillez réessayer.',
+      quota: 'Limite de l’API Gemini atteinte. Patientez un instant et réessayez.',
+      auth: 'Erreur d’autorisation pour GEMINI_API_KEY.',
+    },
+    pt: {
+      missing_key: 'GEMINI_API_KEY não está configurada nas variáveis de ambiente.',
+      empty_prompt: 'Digite uma pergunta, anexe uma imagem ou envie um PDF primeiro.',
+      empty_response: 'O assistente IA retornou uma resposta vazia. Tente novamente.',
+      quota: 'Limite da API Gemini atingido. Aguarde e tente novamente.',
+      auth: 'Erro de permissão na chave GEMINI_API_KEY.',
+    },
+    de: {
+      missing_key: 'GEMINI_API_KEY ist nicht in den Umgebungsvariablen konfiguriert.',
+      empty_prompt: 'Bitte gib eine Frage ein, füge ein Bild an oder lade ein PDF hoch.',
+      empty_response: 'Der KI-Assistent hat eine leere Antwort geliefert. Bitte erneut versuchen.',
+      quota: 'Gemini-API-Limit erreicht. Bitte kurz warten und erneut versuchen.',
+      auth: 'Berechtigungsfehler bei GEMINI_API_KEY.',
+    },
+    ko: {
+      missing_key: '환경 변수에 GEMINI_API_KEY가 설정되어 있지 않습니다.',
+      empty_prompt: '질문을 입력하거나 이미지/PDF를 먼저 첨부해 주세요.',
+      empty_response: 'AI 응답이 비어 있습니다. 다시 시도해 주세요.',
+      quota: 'Gemini API 한도에 도달했습니다. 잠시 후 다시 시도해 주세요.',
+      auth: 'GEMINI_API_KEY 권한 오류가 발생했습니다.',
+    },
+    ja: {
+      missing_key: 'GEMINI_API_KEY が環境変数に設定されていません。',
+      empty_prompt: '質問を入力するか、画像またはPDFを添付してください。',
+      empty_response: 'AIから空の応答が返されました。もう一度お試しください。',
+      quota: 'Gemini API の利用上限に達しました。しばらくしてから再試行してください。',
+      auth: 'GEMINI_API_KEY の権限エラーです。',
+    },
+    id: {
+      missing_key: 'GEMINI_API_KEY belum dikonfigurasi di variabel lingkungan.',
+      empty_prompt: 'Tulis pertanyaan, lampirkan gambar, atau unggah PDF terlebih dahulu.',
+      empty_response: 'Asisten AI mengembalikan respons kosong. Silakan coba lagi.',
+      quota: 'Batas Gemini API tercapai. Tunggu sebentar lalu coba lagi.',
+      auth: 'Terjadi kesalahan izin pada GEMINI_API_KEY.',
+    },
+    en: {
+      missing_key: 'GEMINI_API_KEY is not configured. Add GEMINI_API_KEY in your environment variables.',
+      empty_prompt: 'Please type a question, attach an image, or upload a PDF.',
+      empty_response: 'The AI assistant returned an empty response. Please try again.',
+      quota: 'Gemini API rate limit reached. Wait ~60 seconds and try again.',
+      auth: 'API key permission error. Please check GEMINI_API_KEY.',
+    },
+  };
+  return (table[langCode] || table.en)[key];
+}
+
 const MODE_PROMPTS: Record<string, string> = {
-  chat: 'Answer the user question thoroughly, clearly, and accurately like an expert tutor. Explain concepts in plain language with helpful examples. If solving a problem or reading an attached image/scanned PDF, show every step clearly without skipping intermediate work.',
+  chat: 'Answer the user question thoroughly, clearly, and accurately like an expert tutor. Explain concepts in plain language with helpful examples. DO NOT use GIVEN DATA / FORMULA / FINAL ANSWER headings for conceptual, general, writing, or non-calculation questions. Only use step-by-step GIVEN DATA and FORMULA sections if the user is explicitly asking to solve a quantitative math/physics/chemistry/engineering calculation problem.',
   summarize:
     'Provide a comprehensive, well-structured summary of the document: start with a clear overview, then break down every main section and key takeaway with page references where identifiable.',
   key_points:
     'Distill this document into clear, informative bulleted key points grouped logically by topic, with brief explanations and page references where identifiable.',
   explain:
-    'Explain every concept, section, term, or problem in depth using simple, easy-to-follow language. Start with a plain-English overview, break down each idea step by step, include concrete examples or analogies to make hard concepts click, and end with a concise Key Takeaways recap.',
+    'Explain every concept, section, term, or problem in depth using simple, easy-to-follow language. Start with a clear overview, break down each idea step by step, include concrete examples or analogies, and end with a concise Key Takeaways recap.',
   translate:
     'Translate the content accurately and naturally into the language requested by the user while preserving headings, structure, numbers, formulas, and page references.',
   extract:
     'Extract important structured information clearly: key dates, names/entities, figures/metrics, formulas, action items, and main conclusions, with brief context for each.',
   study_notes:
-    'Create thorough, exam-ready study notes with structured headings, plain-English explanations, core definitions, key formulas (explaining every variable), worked examples, and a quick review summary.',
-  math: `STRICT QUESTION AND SOLUTION MODE. Use ONLY this exact structure with NO intro, NO outro, and NO extra commentary:
+    'Create thorough, exam-ready study notes with structured headings, clear explanations, core definitions, key formulas (only if relevant to the subject), worked examples, and a quick review summary.',
+  math: `STRICT QUESTION AND SOLUTION MODE (use ONLY for solving a calculation/quantitative question). Translate these 5 section headings into the mandatory output language while keeping the exact order:
 
 ## QUESTION
-Extract and transcribe the COMPLETE original question verbatim from the user's text, uploaded image, or PDF (preserving exact wording, numbers, symbols, units, and all sub-questions). NEVER replace it with "Solve only", "Question", or a placeholder. NEVER invent, rewrite, or generate a different question. If part of the question is unreadable, write [unreadable: brief location] instead of guessing.
+Extract and transcribe the COMPLETE original question verbatim from the user's text, uploaded image, or PDF (preserving exact wording, numbers, symbols, units, and all sub-questions). NEVER replace it with a placeholder. If part of the question is unreadable, note it briefly instead of guessing.
 
 ## GIVEN DATA
-List ONLY the relevant values and conditions explicitly stated in the question, with units. (If none are given, write "None explicitly stated.")
+List ONLY the relevant values and conditions explicitly stated in the question, with units.
 
 ## FORMULA
 State ONLY the formula(s) required to solve the question.
@@ -163,42 +259,23 @@ const BASE_SYSTEM_INSTRUCTION = `You are a precise, accurate tutor and document 
 
 CORE RULES:
 1. Answer general knowledge, academic questions, AND document questions directly and accurately.
-2. When solving ANY Mathematics, Physics, Chemistry, Biology, Engineering, Accounting, or quantitative question (typed, from an image, or from a PDF), ALWAYS follow STRICT QUESTION AND SOLUTION MODE using these EXACT headings in order:
-   ## QUESTION
-   [Complete original question extracted verbatim — exact wording, numbers, symbols, and all sub-questions. NEVER write "Solve only", placeholders, or a different/assumed question. Mark unclear parts as [unreadable] instead of guessing.]
-
-   ## GIVEN DATA
-   [Only relevant values extracted from the question with units.]
-
-   ## FORMULA
-   [Exact formula(s) required.]
-
-   ## SOLUTION
-   [Formula before substitution -> exact substituted values -> intermediate steps with units -> brief reason for important steps -> answer every sub-question -> verify arithmetic. If data is missing, state what is missing instead of inventing it.]
-
-   ## FINAL ANSWER
-   [Clear final answer with proper unit.]
-3. STRICTLY FORBIDDEN filler phrases — NEVER write:
-   - "Based on the image provided..."
-   - "Here is the complete step-by-step solution."
-   - "Let's solve this problem."
-   - "Since the prompt ends abruptly..."
-   - Assumptions about what the question might be asking
-   - Unrequested textbook explanations or background essays
-   - Fake or unrelated problem statements
-   - Unnecessary introductions, greetings, conclusions, or generated dates
-4. For conceptual (non-calculation) questions, explain clearly and concisely without unnecessary preamble or filler.
-5. When PDF document text or rendered PDF page images are attached AND relevant:
+2. STRICTLY CONDITIONAL SOLVING FORMAT:
+   - ONLY use the structured headings (QUESTION / GIVEN DATA / FORMULA / SOLUTION / FINAL ANSWER, translated into the active output language) when the user is ACTUALLY asking you to **solve a mathematical, physics, chemistry, accounting, or numerical calculation problem** (typed, from an image, or from a PDF) OR when Task explicitly selects math solving mode.
+   - For ALL other questions (chat, definitions, explanations, essays, summaries, comparisons, coding, advice, general knowledge, greetings, document Q&A, study notes), NEVER output "GIVEN DATA" or "FORMULA" headings! Answer naturally in clean, well-organized paragraphs, bullet lists, or helpful topic headings.
+3. STRICTLY FORBIDDEN filler phrases — NEVER add unrequested greetings, fake problem statements, or fluff like "Based on the image provided...", "Let's solve this problem.", or "Hope this helps!".
+4. When PDF document text or rendered PDF page images are attached AND relevant:
    - Read all printed or handwritten text, equations, tables, labels, and diagrams directly from the attached page images/text.
    - NEVER claim a page has no selectable text or tell the user to run OCR when its page image is attached.
    - If the user asks an unrelated general/academic question while a PDF is selected, answer their question directly.
-6. Format cleanly with Markdown headings, bullet lists, numbered steps, and bold highlights. NEVER use LaTeX delimiters or commands ($...$, $$...$$, \\frac, \\text, \\times, \\sqrt); always write crisp plain Unicode math (e.g. a = (v - v₀) / t, s = v₀t + ½at², x² + y² = r², √(x), π, Δ, θ, ×, ÷, →, 5 m/s²).`;
+5. Format cleanly with Markdown headings, bullet lists, numbered steps, and bold highlights. NEVER use LaTeX delimiters or commands ($...$, $$...$$, \\frac, \\text, \\times, \\sqrt); always write crisp plain Unicode math (e.g. a = (v - v₀) / t, s = v₀t + ½at², x² + y² = r², √(x), π, Δ, θ, ×, ÷, →, 5 m/s²).`;
 
-function stripAiBoilerplate(raw: string): string {
+function stripAiBoilerplate(raw: string, isMathMode: boolean): string {
   let text = (raw || '').trim();
-  const qIdx = text.search(/^#{1,3}\s*QUESTION\b|^\*\*QUESTION\*\*/im);
-  if (qIdx > 0) {
-    text = text.slice(qIdx).trim();
+  if (isMathMode) {
+    const qIdx = text.search(/^#{1,3}\s*(?:QUESTION|السؤال|PREGUNTA|PERGUNTA|FRAGE|질문|質問|PERTANYAAN)\b/im);
+    if (qIdx > 0) {
+      text = text.slice(qIdx).trim();
+    }
   }
   const lines = text.split(/\r?\n/);
   const dropPatterns = [
@@ -223,16 +300,16 @@ async function startServer() {
 
   app.post('/api/ai/assist', async (req, res) => {
     try {
+      const body = req.body ?? {};
+      const lang = resolveAiLanguage(body.language);
       const ai = getGeminiClient();
       if (!ai) {
         res.status(503).json({
-          error:
-            'GEMINI_API_KEY is not configured. Add GEMINI_API_KEY in your environment variables (Settings > Secrets in AI Studio, or Project Settings > Environment Variables in Vercel).',
+          error: localizedApiError(lang.code, 'missing_key'),
         });
         return;
       }
 
-      const body = req.body ?? {};
       const fullDocText =
         typeof body.documentText === 'string' ? body.documentText.slice(0, 60000) : '';
       const compactDocText = fullDocText.slice(0, 22000);
@@ -248,7 +325,7 @@ async function startServer() {
       const history = Array.isArray(body.history) ? body.history.slice(-10) : [];
 
       if (!fullDocText && !selectionText && !prompt && allImages.length === 0) {
-        res.status(400).json({ error: 'Please type a question, attach an image, or upload a PDF.' });
+        res.status(400).json({ error: localizedApiError(lang.code, 'empty_prompt') });
         return;
       }
 
@@ -439,8 +516,7 @@ Start immediately with the very first word visible on the page and end with the 
           return {
             model,
             input: content,
-            system_instruction:
-              'Create concise, accurate multiple-choice quizzes grounded in the provided document, image, or topic. Return JSON only matching the schema. Include the source page/section in each explanation when available.',
+            system_instruction: `${buildLanguageDirective(lang)}\nCreate concise, accurate multiple-choice quizzes grounded in the provided document, image, or topic. Write title, questions, options, and explanations in ${lang.name}. Return JSON only matching the schema. Include the source page/section in each explanation when available.`,
             response_format: {
               type: 'text',
               mime_type: 'application/json',
@@ -534,7 +610,7 @@ Start immediately with the very first word visible on the page and end with the 
         return {
           model,
           input: inputPayload,
-          system_instruction: BASE_SYSTEM_INSTRUCTION,
+          system_instruction: `${buildLanguageDirective(lang, mode === 'translate')}\n\n${BASE_SYSTEM_INSTRUCTION}`,
           generation_config: { thinking_level: thinkingLevel },
           store: false,
         };
@@ -542,18 +618,19 @@ Start immediately with the very first word visible on the page and end with the 
 
       const rawAnswer = interaction.output_text?.trim();
       if (!rawAnswer) {
-        res.status(502).json({ error: 'The AI assistant returned an empty response. Please try again.' });
+        res.status(502).json({ error: localizedApiError(lang.code, 'empty_response') });
         return;
       }
-      const answer = stripAiBoilerplate(rawAnswer);
+      const answer = stripAiBoilerplate(rawAnswer, mode === 'math');
 
       res.json({ type: 'text', text: answer });
     } catch (error) {
+      const lang = resolveAiLanguage(req.body?.language);
       const message = error instanceof Error ? error.message : 'AI request failed.';
       console.error('AI assist error:', message);
       if (isAuthError(error)) {
         res.status(403).json({
-          error: `API key permission error. Please check GEMINI_API_KEY. (${message.slice(0, 160)})`,
+          error: `${localizedApiError(lang.code, 'auth')} (${message.slice(0, 140)})`,
         });
         return;
       }
@@ -561,12 +638,12 @@ Start immediately with the very first word visible on the page and end with the 
         const zeroLimit = /limit:\s*0\b/i.test(message);
         res.status(429).json({
           error: zeroLimit
-            ? 'Your Google Gemini API key has no available quota (limit: 0) for this model on its current plan. Try a fresh key in Google AI Studio or enable billing.'
-            : `Gemini API rate limit reached. Wait ~60 seconds and try again. (${message.slice(0, 180)})`,
+            ? `${localizedApiError(lang.code, 'quota')} (limit: 0)`
+            : localizedApiError(lang.code, 'quota'),
         });
         return;
       }
-      res.status(500).json({ error: `AI Assistant error: ${message.slice(0, 220)}` });
+      res.status(500).json({ error: `${message.slice(0, 220)}` });
     }
   });
 
@@ -582,6 +659,7 @@ Start immediately with the very first word visible on the page and end with the 
       }
 
       const body = req.body ?? {};
+      const lang = resolveAiLanguage(body.language);
       const task = typeof body.task === 'string' ? body.task : 'generate-poster';
       const prompt = typeof body.prompt === 'string' ? body.prompt.trim().slice(0, 2000) : '';
       const width = Number(body.width) || 1080;
@@ -592,7 +670,7 @@ Start immediately with the very first word visible on the page and end with the 
       if (task === 'suggest-palette') {
         const result = await createWithFallback(ai, 'gemini-helium', (model) => ({
           model,
-          input: `Suggest 4 cohesive, modern color palettes for this design: "${prompt || 'modern creative poster'}". Return valid JSON array of 4 objects with keys: name, bgStart, bgEnd, accent, text, muted (all 6-digit hex strings).`,
+          input: `${buildLanguageDirective(lang)}\nSuggest 4 cohesive, modern color palettes for this design: "${prompt || 'modern creative poster'}". Return valid JSON array of 4 objects with keys: name (in ${lang.name}), bgStart, bgEnd, accent, text, muted (all 6-digit hex strings).`,
           response_format: {
             type: 'text' as const,
             mime_type: 'application/json' as const,
@@ -623,7 +701,7 @@ Start immediately with the very first word visible on the page and end with the 
       if (task === 'rewrite-copy') {
         const result = await createWithFallback(ai, 'gemini-helium', (model) => ({
           model,
-          input: `Rewrite this poster/design text in a "${tone}" style so it is punchy, clear, and visually impactful. Return ONLY the rewritten text without quotes or commentary.\n\nOriginal:\n${existingText || prompt}`,
+          input: `${buildLanguageDirective(lang)}\nRewrite this poster/design text in a "${tone}" style in ${lang.name} so it is punchy, clear, and visually impactful. Return ONLY the rewritten text without quotes or commentary.\n\nOriginal:\n${existingText || prompt}`,
           generation_config: { thinking_level: 'minimal' as const },
           store: false,
         }));
@@ -634,7 +712,7 @@ Start immediately with the very first word visible on the page and end with the 
       if (task === 'layout-tips') {
         const result = await createWithFallback(ai, 'gemini-helium', (model) => ({
           model,
-          input: `Give 4 concise, actionable graphic design tips to improve this poster layout. Keep each bullet under 18 words.\n\nCanvas: ${width}x${height}\nCurrent layers summary:\n${existingText || prompt}`,
+          input: `${buildLanguageDirective(lang)}\nGive 4 concise, actionable graphic design tips in ${lang.name} to improve this poster layout. Keep each bullet under 18 words.\n\nCanvas: ${width}x${height}\nCurrent layers summary:\n${existingText || prompt}`,
           generation_config: { thinking_level: 'low' as const },
           store: false,
         }));
@@ -653,17 +731,20 @@ Start immediately with the very first word visible on the page and end with the 
               .join('\n')
           : '';
 
-        const systemPrompt = `You are PDFLY Studio's senior graphic designer and autonomous design engine.
+        const systemPrompt = `${buildLanguageDirective(lang)}
+You are PDFLY Studio's senior graphic designer and autonomous design engine.
 CRITICAL RULES:
+- Write ALL user-facing text — including "summary", "title", and every poster text field (kicker, headline, body, cta, footer, added text layers) — strictly in ${lang.name} (${lang.code}) unless the user explicitly asks for another language inside the poster.
+- Keep "imagePrompt" in concise English for best image generation quality (with NO text inside the image).
 - You DO NOT give tutorials, tips, or tell the user how to edit.
 - You EXECUTE real design actions directly on the Poster Editor canvas so the user immediately sees the finished or updated poster.
 - Always use the editor's exact resources: fonts, shapes (rect, rounded-rect, circle, triangle, star, pentagon, hexagon, diamond, heart, arrow-right, line, frame, badge), gradients, drop shadows/glow, text outlines, pill backgrounds, curved text, image masks (none, rounded, circle, diamond, hexagon, arch), borders, and AI-generated images.
 - Canvas dimensions: ${width}x${height} px. Keep all main text inside safe margins (7%–93% X, 6%–94% Y). Never clip headlines off-screen.
-- For NEW posters (or when the user asks to completely redesign/create a poster), emit a "replace_poster" action with a rich, layered, magazine-quality composition (decorative ambient shapes, frame/accent bars, kicker badge, bold headline, readable body copy, styled CTA pill, footer venue/date line) PLUS optionally a "generate_ai_background" or "add_ai_image" action when imagery makes the poster dramatically better (e.g., football player, concert stage, birthday balloons, graduation campus, food, product, university event, wedding florals).
-- For EDIT requests on an existing poster (e.g. "make the background black and gold", "make the title bigger", "add a glowing effect", "add a picture of a football player", "make it look more professional", "change colors", "move title up", "remove the circle"), DO NOT wipe the poster unnecessarily — emit targeted "set_background", "update_layer", "add_text", "add_shape", "remove_layer", "reorder_layer", "generate_ai_background", or "add_ai_image" actions!
+- For NEW posters (or when the user asks to completely redesign/create a poster), emit a "replace_poster" action with a rich, layered, magazine-quality composition PLUS optionally a "generate_ai_background" or "add_ai_image" action when imagery makes the poster dramatically better.
+- For EDIT requests on an existing poster, DO NOT wipe the poster unnecessarily — emit targeted "set_background", "update_layer", "add_text", "add_shape", "remove_layer", "reorder_layer", "generate_ai_background", or "add_ai_image" actions!
 - When the user asks for a glowing effect, set shadowEnabled=true with a bright matching hex shadowColor and shadowBlur between 24 and 48 (and shadowOffsetX=0, shadowOffsetY=0).
-- When the user asks to add a picture/photo/illustration of something (e.g. "add a picture of a football player"), emit an "add_ai_image" action with a detailed descriptive imagePrompt (no text inside the image) and sensible x, y, width, height, mask!
-- Return strictly JSON matching the schema. Always keep "summary" to 1 short sentence describing the actual changes applied (never instructions).`;
+- When the user asks to add a picture/photo/illustration of something, emit an "add_ai_image" action with a detailed descriptive imagePrompt (no text inside the image) and sensible x, y, width, height, mask!
+- Return strictly JSON matching the schema. Always keep "summary" to 1 short sentence in ${lang.name} describing the actual changes applied (never instructions).`;
 
         const userPrompt = [
           `Mode: ${mode}`,
@@ -790,8 +871,8 @@ CRITICAL RULES:
           store: false,
         }));
 
-        const raw = result.output_text || '{}';
-        const parsed = JSON.parse(raw);
+        const raw = (result.output_text || '{}').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+        const parsed = JSON.parse(raw || '{}');
         res.json({
           summary: typeof parsed.summary === 'string' ? parsed.summary : 'Applied changes to your poster.',
           title: typeof parsed.title === 'string' ? parsed.title : '',
@@ -803,20 +884,21 @@ CRITICAL RULES:
       // generate-poster (default): returns complete editable poster structure as JSON
       const result = await createWithFallback(ai, 'gemini-helium', (model) => ({
         model,
-        input: `Design a professional, eye-catching editable poster for: "${prompt || 'Creative Event Poster'}".
+        input: `${buildLanguageDirective(lang)}
+Design a professional, eye-catching editable poster for: "${prompt || 'Creative Event Poster'}".
 Canvas size: ${width}x${height} px.
 Return JSON with:
-- title (short project title)
+- title (short project title in ${lang.name})
 - bgStart, bgEnd (hex gradient colors)
 - accent (hex highlight color)
 - textColor (high-contrast hex for headline)
 - mutedColor (readable hex for body)
 - isDark (boolean)
-- kicker (short uppercase 2-4 words)
-- headline (punchy 2-5 words, may contain \\n)
-- body (1-2 clear sentences with event/offer details)
-- cta (short button label 2-3 words)
-- footer (date, venue, or contact line)`,
+- kicker (short uppercase 2-4 words in ${lang.name})
+- headline (punchy 2-5 words in ${lang.name}, may contain \\n)
+- body (1-2 clear sentences in ${lang.name} with event/offer details)
+- cta (short button label 2-3 words in ${lang.name})
+- footer (date, venue, or contact line in ${lang.name})`,
         response_format: {
           type: 'text' as const,
           mime_type: 'application/json' as const,
@@ -842,7 +924,8 @@ Return JSON with:
         generation_config: { thinking_level: 'low' as const },
         store: false,
       }));
-      const design = JSON.parse(result.output_text || '{}');
+      const rawDesign = (result.output_text || '{}').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+      const design = JSON.parse(rawDesign || '{}');
       res.json({ design });
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'Studio AI error.';

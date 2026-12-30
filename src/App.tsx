@@ -24,9 +24,11 @@ import {
 } from 'lucide-react';
 import type { ChatMessage, NavSection, PdfDocumentRecord, PdfFolder, ToastMessage, ToolId } from './types/pdf';
 import {
+  clearAllLocalWorkspaceData,
   deleteDocumentHard,
   deleteFolder as deleteLocalFolder,
   estimateStorageUsage,
+  getAllChatThreads,
   getAllDocuments,
   getAllFolders,
   getChatHistory,
@@ -44,9 +46,14 @@ import {
   completeGoogleRedirectSignIn,
   deleteDocumentMetaFromCloud,
   deleteFolderFromCloud,
+  fetchUserProfile,
+  pullCloudChats,
+  pullCloudStudioProjects,
   pullCloudWorkspace,
+  pushChatThreadToCloud,
   pushDocumentMetaToCloud,
   pushFolderToCloud,
+  pushStudioProjectToCloud,
   signOutAccount,
   syncUserProfile,
   testConnection,
@@ -57,10 +64,12 @@ import {
   applyDocumentLanguage,
   getSavedLanguage,
   getTranslations,
+  resolveLanguageCode,
   saveLanguagePreference,
   type AppLanguageCode,
 } from './lib/i18n';
-import { LanguageContext } from './lib/LanguageContext';
+import { getExtendedStrings } from './lib/i18nExtras';
+import { LanguageContext, buildLanguageContextValue } from './lib/LanguageContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { HomeDashboard } from './components/HomeDashboard';
 import { ToolsView } from './components/ToolsView';
@@ -74,13 +83,18 @@ import { CommandPalette } from './components/CommandPalette';
 import { PdfLogo } from './components/PdfLogo';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { LanguageSelectScreen } from './components/LanguageSelectScreen';
-import { WelcomeAuthScreen } from './components/WelcomeAuthScreen';
+import { WelcomeAuthScreen, type AuthScreenMode } from './components/WelcomeAuthScreen';
+import { PosterAuthGate } from './components/PosterAuthGate';
+import { TERMS_STORAGE_KEY } from './components/TermsModal';
 import { ProfileModal, type ThemeMode } from './components/ProfileModal';
 import {
+  clearAllStudioProjects,
+  clearAppResumeState,
   getStudioProject,
   listStudioProjects,
   loadAppResumeState,
   saveAppResumeState,
+  saveStudioProject,
 } from './lib/studioStorage';
 import type { StudioProject } from './types/studio';
 import {
@@ -99,8 +113,16 @@ const NAV_ITEMS: Array<{ id: NavSection; icon: typeof Home }> = [
   { id: 'files', icon: FolderOpen },
 ];
 
+const GUEST_SESSION_KEY = 'pdfly_guest_session_active_v1';
+const LAST_UID_KEY = 'pdfly-last-uid';
+const QR_HISTORY_KEY = 'pdfly-qr-history-v1';
+
 export default function App() {
-  const initialResumeRef = useRef(loadAppResumeState());
+  const initialResumeRef = useRef(
+    typeof sessionStorage !== 'undefined' && sessionStorage.getItem(GUEST_SESSION_KEY)
+      ? loadAppResumeState()
+      : null
+  );
   const resumedRef = useRef(false);
   const [section, setSection] = useState<NavSection>(() => initialResumeRef.current?.section || 'home');
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => {
@@ -135,9 +157,16 @@ export default function App() {
   const [aiInitialExcerpt, setAiInitialExcerpt] = useState<string | undefined>(undefined);
   const [chatRefreshToken, setChatRefreshToken] = useState(0);
 
-  // Firebase optional auth & sync
+  // Firebase auth, cloud sync & mandatory poster auth gate
   const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [posterAuthGateOpen, setPosterAuthGateOpen] = useState(false);
+  const [authScreenMode, setAuthScreenMode] = useState<AuthScreenMode>('welcome');
+  const [authMandatory, setAuthMandatory] = useState(false);
+  const pendingStudioProjectRef = useRef<StudioProject | null>(null);
+  const pendingPosterPromptRef = useRef<string | null>(null);
+  const [activePendingPosterPrompt, setActivePendingPosterPrompt] = useState<string | null>(null);
 
   // Language & Onboarding screens
   const [language, setLanguage] = useState<AppLanguageCode>(() => getSavedLanguage());
@@ -158,6 +187,7 @@ export default function App() {
   });
 
   const t = getTranslations(language);
+  const ext = getExtendedStrings(resolveLanguageCode(language));
 
   useEffect(() => {
     applyDocumentLanguage(language);
@@ -261,11 +291,11 @@ export default function App() {
         setFolders(localFolders);
         await refreshStorage(nextDocs);
 
-        // Restore last active Studio project or PDF reader automatically on launch
+        // Restore last active Studio project or PDF reader only for active authenticated or same-tab guest session
         if (!resumedRef.current) {
           resumedRef.current = true;
           const resume = initialResumeRef.current;
-          if (resume?.studioOpen) {
+          if (resume?.studioOpen && auth.currentUser) {
             let proj: StudioProject | null = null;
             if (resume.studioProjectId) {
               proj = await getStudioProject(resume.studioProjectId).catch(() => null);
@@ -311,7 +341,153 @@ export default function App() {
     });
   }, [loading, section, activeToolId, studioProject, readerDoc]);
 
-  // Listen to optional Firebase auth state & finish any redirect sign-in
+  const clearDeviceSessionCaches = useCallback(async (fullSignOut: boolean) => {
+    await Promise.all([
+      clearAllLocalWorkspaceData().catch(() => {}),
+      clearAllStudioProjects().catch(() => {}),
+    ]);
+    clearAppResumeState();
+    try {
+      localStorage.removeItem(QR_HISTORY_KEY);
+      localStorage.removeItem('pdfly-theme');
+      localStorage.removeItem(LAST_UID_KEY);
+      if (fullSignOut) {
+        localStorage.removeItem('pdfly-language');
+        localStorage.removeItem(ONBOARDING_WELCOME_DONE_KEY);
+        localStorage.removeItem(TERMS_STORAGE_KEY);
+        sessionStorage.removeItem(GUEST_SESSION_KEY);
+      }
+    } catch {
+      // ignore storage errors
+    }
+    setDocuments([]);
+    setFolders([]);
+    setStorageUsed(0);
+    setStudioProject(null);
+    setReaderDoc(null);
+    setReaderBytes(null);
+    setActiveToolId(null);
+    setSection('home');
+    setThemeMode('system');
+    if (fullSignOut) {
+      setLanguage('system');
+    }
+    setChatRefreshToken((n) => n + 1);
+  }, []);
+
+  const restoreCloudAccountState = useCallback(
+    async (targetUser: User) => {
+      if (!targetUser.emailVerified) return;
+      try {
+        setSyncing(true);
+        const [profile, cloud, cloudProjects, cloudChats] = await Promise.all([
+          fetchUserProfile(targetUser).catch(() => null),
+          pullCloudWorkspace(targetUser),
+          pullCloudStudioProjects(targetUser).catch(() => []),
+          pullCloudChats(targetUser).catch(() => []),
+        ]);
+
+        // Restore saved language & theme preferences from account profile
+        if (profile?.language) {
+          setLanguage(profile.language as AppLanguageCode);
+          saveLanguagePreference(profile.language as AppLanguageCode);
+        }
+        if (profile?.themeMode === 'light' || profile?.themeMode === 'dark' || profile?.themeMode === 'system') {
+          setThemeMode(profile.themeMode);
+          try {
+            localStorage.setItem('pdfly-theme', profile.themeMode);
+          } catch {
+            // ignore
+          }
+        }
+
+        const localDocs = await getAllDocuments();
+        const localFolders = await getAllFolders();
+
+        // Merge folders
+        const folderMap = new Map<string, PdfFolder>();
+        localFolders.forEach((f) => folderMap.set(f.id, f));
+        for (const cf of cloud.folders) {
+          if (!folderMap.has(cf.id)) {
+            folderMap.set(cf.id, cf);
+            await saveLocalFolder(cf);
+          }
+        }
+        setFolders(Array.from(folderMap.values()).sort((a, b) => a.name.localeCompare(b.name)));
+
+        // Merge document metadata (keep local blobs authoritative)
+        const docMap = new Map<string, PdfDocumentRecord>();
+        localDocs.forEach((d) => docMap.set(d.id, d));
+        for (const cd of cloud.documents) {
+          if (!cd.id) continue;
+          const existing = docMap.get(cd.id);
+          if (!existing) {
+            const metaOnly: PdfDocumentRecord = {
+              id: cd.id,
+              title: cd.title || 'Synced PDF',
+              fileName: cd.fileName || 'document.pdf',
+              folderId: cd.folderId ?? null,
+              sizeBytes: cd.sizeBytes || 0,
+              pageCount: cd.pageCount || 0,
+              starred: Boolean(cd.starred),
+              trashed: Boolean(cd.trashed),
+              trashedAt: null,
+              lastOpenedAt: cd.lastOpenedAt ?? null,
+              lastPage: cd.lastPage || 1,
+              bookmarks: cd.bookmarks || [],
+              createdAt: cd.createdAt || Date.now(),
+              updatedAt: cd.updatedAt || Date.now(),
+              hasBlob: false,
+            };
+            docMap.set(cd.id, metaOnly);
+            await saveDocumentRecord(metaOnly);
+          }
+        }
+        const mergedDocs = Array.from(docMap.values()).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+        setDocuments(mergedDocs);
+
+        // Restore saved Studio projects / posters into local IndexedDB
+        for (const cp of cloudProjects) {
+          await saveStudioProject(cp).catch(() => {});
+        }
+
+        // Restore saved chat threads into local IndexedDB
+        let restoredChat = false;
+        for (const thread of cloudChats) {
+          if (thread.id && Array.isArray(thread.messages) && thread.messages.length > 0) {
+            await saveChatHistory(thread.id, thread.messages).catch(() => {});
+            restoredChat = true;
+          }
+        }
+        if (restoredChat) {
+          setChatRefreshToken((n) => n + 1);
+        }
+      } catch (err) {
+        console.error('Cloud sync merge error:', err);
+      } finally {
+        setSyncing(false);
+      }
+    },
+    []
+  );
+
+  // Resume pending poster creation / Studio launch immediately after authentication
+  const resumePendingPosterAction = useCallback(() => {
+    if (pendingStudioProjectRef.current) {
+      const proj = pendingStudioProjectRef.current;
+      pendingStudioProjectRef.current = null;
+      setStudioProject(proj);
+      return;
+    }
+    if (pendingPosterPromptRef.current) {
+      const prompt = pendingPosterPromptRef.current;
+      pendingPosterPromptRef.current = null;
+      setSection('ai');
+      setActivePendingPosterPrompt(prompt);
+    }
+  }, []);
+
+  // Listen to Firebase auth state, enforce fresh guest isolation, account-switch wipe, and cloud restore
   useEffect(() => {
     completeGoogleRedirectSignIn().then((redirectUser) => {
       if (redirectUser) {
@@ -321,68 +497,59 @@ export default function App() {
           // ignore
         }
         setShowWelcomeScreen(false);
-        notify('success', `Welcome, ${redirectUser.displayName || redirectUser.email || 'back'}!`);
+        setAuthMandatory(false);
+        notify('success', `${ext.welcomeUserMsg} ${redirectUser.displayName || redirectUser.email || ''}`.trim());
+        resumePendingPosterAction();
       }
     });
 
     const unsub = onAuthStateChanged(auth, async (nextUser) => {
       setUser(nextUser);
-      if (nextUser && nextUser.emailVerified) {
+      setAuthReady(true);
+
+      if (!nextUser) {
+        // Fresh installation / unauthenticated session isolation:
+        // If no guest session is active in this tab/session, clear any leftover guest artifacts.
+        let guestActive = false;
         try {
-          setSyncing(true);
-          const cloud = await pullCloudWorkspace(nextUser);
-          const localDocs = await getAllDocuments();
-          const localFolders = await getAllFolders();
-
-          // Merge folders
-          const folderMap = new Map<string, PdfFolder>();
-          localFolders.forEach((f) => folderMap.set(f.id, f));
-          for (const cf of cloud.folders) {
-            if (!folderMap.has(cf.id)) {
-              folderMap.set(cf.id, cf);
-              await saveLocalFolder(cf);
-            }
-          }
-          setFolders(Array.from(folderMap.values()).sort((a, b) => a.name.localeCompare(b.name)));
-
-          // Merge document metadata (keep local blobs authoritative)
-          const docMap = new Map<string, PdfDocumentRecord>();
-          localDocs.forEach((d) => docMap.set(d.id, d));
-          for (const cd of cloud.documents) {
-            if (!cd.id) continue;
-            const existing = docMap.get(cd.id);
-            if (!existing) {
-              const metaOnly: PdfDocumentRecord = {
-                id: cd.id,
-                title: cd.title || 'Synced PDF',
-                fileName: cd.fileName || 'document.pdf',
-                folderId: cd.folderId ?? null,
-                sizeBytes: cd.sizeBytes || 0,
-                pageCount: cd.pageCount || 0,
-                starred: Boolean(cd.starred),
-                trashed: Boolean(cd.trashed),
-                trashedAt: null,
-                lastOpenedAt: cd.lastOpenedAt ?? null,
-                lastPage: cd.lastPage || 1,
-                bookmarks: cd.bookmarks || [],
-                createdAt: cd.createdAt || Date.now(),
-                updatedAt: cd.updatedAt || Date.now(),
-                hasBlob: false,
-              };
-              docMap.set(cd.id, metaOnly);
-              await saveDocumentRecord(metaOnly);
-            }
-          }
-          const mergedDocs = Array.from(docMap.values()).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
-          setDocuments(mergedDocs);
-        } catch (err) {
-          console.error('Cloud sync merge error:', err);
-        } finally {
-          setSyncing(false);
+          guestActive = Boolean(sessionStorage.getItem(GUEST_SESSION_KEY));
+        } catch {
+          guestActive = false;
         }
+        if (!guestActive) {
+          await clearDeviceSessionCaches(false);
+          try {
+            sessionStorage.setItem(GUEST_SESSION_KEY, '1');
+          } catch {
+            // ignore
+          }
+        }
+        return;
+      }
+
+      // Authenticated user: clear previous account's local cache when switching accounts
+      let prevUid: string | null = null;
+      try {
+        prevUid = localStorage.getItem(LAST_UID_KEY);
+      } catch {
+        prevUid = null;
+      }
+      if (prevUid && prevUid !== nextUser.uid) {
+        await clearDeviceSessionCaches(false);
+      }
+      try {
+        localStorage.setItem(LAST_UID_KEY, nextUser.uid);
+        sessionStorage.setItem(GUEST_SESSION_KEY, '1');
+      } catch {
+        // ignore
+      }
+
+      if (nextUser.emailVerified) {
+        await restoreCloudAccountState(nextUser);
       }
     });
     return unsub;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const setAppThemeMode = useCallback(
@@ -396,42 +563,89 @@ export default function App() {
       if (user && user.emailVerified) {
         const prefersDark = Boolean(window.matchMedia?.('(prefers-color-scheme: dark)').matches);
         const isDark = mode === 'dark' || (mode === 'system' && prefersDark);
-        syncUserProfile(user, isDark ? 'dark' : 'light').catch(() => {});
+        syncUserProfile(user, isDark ? 'dark' : 'light', { themeMode: mode, language }).catch(() => {});
       }
     },
-    [user]
+    [language, user]
   );
 
   const toggleTheme = () => {
     setAppThemeMode(darkMode ? 'light' : 'dark');
   };
 
+  const handleSyncStudioProject = useCallback(
+    (project: StudioProject) => {
+      if (!user || !user.emailVerified) return;
+      pushStudioProjectToCloud(user, project).catch(() => {});
+    },
+    [user]
+  );
+
+  const handleSyncChatThread = useCallback(
+    (threadId: string, messages: ChatMessage[]) => {
+      if (!user || !user.emailVerified) return;
+      pushChatThreadToCloud(user, threadId, messages).catch(() => {});
+    },
+    [user]
+  );
+
   const handleManualSync = async () => {
     if (!user) return;
     setSyncing(true);
     try {
-      await syncUserProfile(user, darkMode ? 'dark' : 'light');
+      await syncUserProfile(user, darkMode ? 'dark' : 'light', { themeMode, language });
       for (const f of folders) {
         await pushFolderToCloud(user, f);
       }
       for (const d of documents) {
         await pushDocumentMetaToCloud(user, d);
       }
-      notify('success', 'Cloud metadata synced.');
+      const localProjects = await listStudioProjects().catch(() => []);
+      for (const p of localProjects) {
+        await pushStudioProjectToCloud(user, p).catch(() => {});
+      }
+      const localThreads = await getAllChatThreads().catch(() => []);
+      for (const th of localThreads) {
+        await pushChatThreadToCloud(user, th.id, th.messages).catch(() => {});
+      }
+      notify('success', ext.cloudSyncedMsg);
     } catch (err) {
-      notify('error', err instanceof Error ? err.message : 'Cloud sync failed.');
+      notify('error', err instanceof Error ? err.message : ext.cloudSyncFailedMsg);
     } finally {
       setSyncing(false);
     }
   };
 
   const handleSignIn = () => {
+    setAuthMandatory(false);
+    setAuthScreenMode('welcome');
     setShowWelcomeScreen(true);
   };
+
+  // Mandatory gate before creating/editing posters in Studio or AI Chat
+  const handleOpenStudioProjectGated = useCallback(
+    (project: StudioProject) => {
+      if (!user) {
+        pendingStudioProjectRef.current = project;
+        setPosterAuthGateOpen(true);
+        return;
+      }
+      setStudioProject(project);
+    },
+    [user]
+  );
+
+  const handleRequireAuthForPoster = useCallback((prompt: string) => {
+    pendingPosterPromptRef.current = prompt;
+    setPosterAuthGateOpen(true);
+  }, []);
 
   const handleLanguageConfirm = (code: AppLanguageCode) => {
     setLanguage(code);
     saveLanguagePreference(code);
+    if (user && user.emailVerified) {
+      syncUserProfile(user, darkMode ? 'dark' : 'light', { language: code, themeMode }).catch(() => {});
+    }
     try {
       localStorage.setItem(ONBOARDING_LANG_DONE_KEY, '1');
     } catch {
@@ -441,9 +655,13 @@ export default function App() {
     if (languageReturnTo === 'onboarding') {
       try {
         if (!localStorage.getItem(ONBOARDING_WELCOME_DONE_KEY)) {
+          setAuthMandatory(false);
+          setAuthScreenMode('welcome');
           setShowWelcomeScreen(true);
         }
       } catch {
+        setAuthMandatory(false);
+        setAuthScreenMode('welcome');
         setShowWelcomeScreen(true);
       }
     } else if (languageReturnTo === 'welcome') {
@@ -457,12 +675,14 @@ export default function App() {
     } catch {
       // ignore
     }
+    setAuthMandatory(false);
     setShowWelcomeScreen(false);
   };
 
   const handleSignOut = async () => {
     await signOutAccount();
-    notify('info', 'Signed out. Local documents remain available offline.');
+    await clearDeviceSessionCaches(true);
+    notify('info', ext.signedOutFreshMsg);
   };
 
   const saveNewPdfRecord = useCallback(
@@ -852,7 +1072,7 @@ export default function App() {
 
   return (
     <ErrorBoundary>
-      <LanguageContext.Provider value={{ language, t }}>
+      <LanguageContext.Provider value={buildLanguageContextValue(language)}>
       <div
         onDragEnter={handleDragEnter}
         onDragOver={handleDragOver}
@@ -1000,7 +1220,7 @@ export default function App() {
                 className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium text-[#5B6472] dark:text-[#94A3B8] hover:bg-[#F1F3F6] dark:hover:bg-[#191F2C] border border-[#E4E7EC] dark:border-[#252C3B] transition-colors"
               >
                 <UserIcon className="w-4 h-4 shrink-0" />
-                Profile & Account
+                {ext.profileTitle}
               </button>
             )}
           </div>
@@ -1060,7 +1280,7 @@ export default function App() {
 
           {/* Active Section Body */}
           <main className="flex-1 pb-20 lg:pb-6">
-            {loading ? (
+            {loading || !authReady ? (
               <div className="flex flex-col items-center justify-center h-[60vh] gap-3 text-sm text-[#5B6472]">
                 <Loader2 className="w-6 h-6 animate-spin text-[#DC2626]" />
                 {t.loadingWorkspace}
@@ -1095,7 +1315,7 @@ export default function App() {
                   setAiInitialExcerpt(prompt);
                   setSection('ai');
                 }}
-                onOpenStudioProject={(project) => setStudioProject(project)}
+                onOpenStudioProject={handleOpenStudioProjectGated}
                 onNotify={notify}
               />
             ) : section === 'tools' ? (
@@ -1124,8 +1344,13 @@ export default function App() {
                 }}
                 onSaveNewPdf={(title, bytes, src) => saveNewPdfRecord(title, bytes, src)}
                 onOpenDocumentInReader={openDocumentInReader}
-                onOpenStudioProject={(project) => setStudioProject(project)}
+                onOpenStudioProject={handleOpenStudioProjectGated}
                 chatRefreshToken={chatRefreshToken}
+                isAuthenticated={Boolean(user)}
+                onRequireAuthForPoster={handleRequireAuthForPoster}
+                pendingPosterPrompt={activePendingPosterPrompt}
+                onClearPendingPosterPrompt={() => setActivePendingPosterPrompt(null)}
+                onSyncChatThread={handleSyncChatThread}
                 onNotify={notify}
               />
             ) : (
@@ -1269,14 +1494,21 @@ export default function App() {
           />
         )}
 
-        {/* Full-Screen PDFLY Studio Graphic Design Editor */}
-        {studioProject && (
+        {/* Full-Screen PDFLY Studio Graphic Design Editor (only mounted when authenticated) */}
+        {studioProject && user && (
           <StudioView
             initialProject={studioProject}
+            isAuthenticated={Boolean(user)}
+            onRequireAuth={() => {
+              pendingStudioProjectRef.current = studioProject;
+              setStudioProject(null);
+              setPosterAuthGateOpen(true);
+            }}
             onBack={() => setStudioProject(null)}
             onProjectChange={(id) =>
               saveAppResumeState({ studioOpen: true, studioProjectId: id })
             }
+            onProjectSaved={handleSyncStudioProject}
             onSaveToLibrary={async (title, bytes, src) => {
               await saveNewPdfRecord(title, bytes, src);
             }}
@@ -1290,7 +1522,7 @@ export default function App() {
               const posterMsg: ChatMessage = {
                 id: `poster_${Date.now()}`,
                 role: 'assistant',
-                content: summary || `Shared poster **${title}**. Tap the image to view full size, download PNG, or edit it in PDFLY Studio.`,
+                content: summary || `**${title}**`,
                 createdAt: Date.now(),
                 mode: 'poster',
                 posterProjectId: projectId,
@@ -1303,13 +1535,15 @@ export default function App() {
                   },
                 ],
               };
-              await saveChatHistory('__general_chat__', [...existing, posterMsg]);
+              const updatedThread = [...existing, posterMsg];
+              await saveChatHistory('__general_chat__', updatedThread);
+              handleSyncChatThread('__general_chat__', updatedThread);
               setAiInitialDocId(null);
               setAiInitialExcerpt(undefined);
               setStudioProject(null);
               setSection('ai');
               setChatRefreshToken((n) => n + 1);
-              notify('success', `Sent "${title}" to chat.`);
+              notify('success', ext.aiPosterSentToChat);
             }}
             onNotify={notify}
           />
@@ -1344,10 +1578,37 @@ export default function App() {
           />
         )}
 
-        {/* Welcome & Sign-In Screen (Onboarding & Cloud Sync) */}
+        {/* Mandatory Poster Auth Gate Modal */}
+        <PosterAuthGate
+          open={posterAuthGateOpen}
+          onLogin={() => {
+            setPosterAuthGateOpen(false);
+            setAuthMandatory(true);
+            setAuthScreenMode('email-signin');
+            setShowWelcomeScreen(true);
+          }}
+          onCreateAccount={() => {
+            setPosterAuthGateOpen(false);
+            setAuthMandatory(true);
+            setAuthScreenMode('email-signup');
+            setShowWelcomeScreen(true);
+          }}
+          onClose={() => {
+            setPosterAuthGateOpen(false);
+            pendingStudioProjectRef.current = null;
+            pendingPosterPromptRef.current = null;
+          }}
+        />
+
+        {/* Welcome & Sign-In Screen (Onboarding, Cloud Sync & Mandatory Poster Gate) */}
         {!showLanguageScreen && showWelcomeScreen && (
           <WelcomeAuthScreen
+            key={`${authScreenMode}_${authMandatory ? 'req' : 'opt'}`}
             language={language}
+            initialMode={authScreenMode}
+            mandatory={authMandatory}
+            headlineOverride={authMandatory ? ext.posterAuthTitle : undefined}
+            subtitleOverride={authMandatory ? ext.posterAuthSubtitle : undefined}
             onAuthenticated={(signedInUser, isNewAccount) => {
               try {
                 localStorage.setItem(ONBOARDING_WELCOME_DONE_KEY, '1');
@@ -1355,16 +1616,21 @@ export default function App() {
                 // ignore
               }
               setShowWelcomeScreen(false);
+              setAuthMandatory(false);
               if (isNewAccount && !signedInUser.emailVerified) {
-                notify(
-                  'info',
-                  'Account created! Check your email inbox to verify your address and enable cloud sync.'
-                );
+                notify('info', ext.verifyEmailForSync);
               } else {
-                notify('success', `Welcome, ${signedInUser.displayName || signedInUser.email || 'back'}!`);
+                notify('success', `${ext.welcomeUserMsg} ${signedInUser.displayName || signedInUser.email || ''}`.trim());
               }
+              resumePendingPosterAction();
             }}
             onSkip={handleWelcomeSkip}
+            onCancelMandatory={() => {
+              setAuthMandatory(false);
+              setShowWelcomeScreen(false);
+              pendingStudioProjectRef.current = null;
+              pendingPosterPromptRef.current = null;
+            }}
             onOpenLanguage={() => {
               setLanguageReturnTo('welcome');
               setShowWelcomeScreen(false);

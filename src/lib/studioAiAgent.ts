@@ -1068,10 +1068,11 @@ export async function runStudioAiAgent(opts: {
   project: StudioProject;
   activePage: StudioPage;
   mode?: 'create' | 'edit' | 'auto';
+  language?: string;
   history?: Array<{ role: 'user' | 'assistant'; content: string }>;
   onStatus?: (msg: string) => void;
 }): Promise<StudioAiTurnResult> {
-  const { prompt, project, activePage, mode = 'auto', history = [], onStatus } = opts;
+  const { prompt, project, activePage, mode = 'auto', language = 'en', history = [], onStatus } = opts;
 
   onStatus?.('Planning your design...');
   const resources = [
@@ -1087,6 +1088,7 @@ export async function runStudioAiAgent(opts: {
     body: JSON.stringify({
       task: 'design-agent',
       mode,
+      language,
       prompt,
       width: project.width,
       height: project.height,

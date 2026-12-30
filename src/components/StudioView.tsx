@@ -76,6 +76,7 @@ import {
   renderPosterPreviewDataUrl,
   runStudioAiAgent,
 } from '../lib/studioAiAgent';
+import { useLanguage } from '../lib/LanguageContext';
 import { StudioCanvasStage } from './StudioCanvasStage';
 import { StudioPropertiesPanel } from './StudioPropertiesPanel';
 
@@ -116,8 +117,11 @@ const EXPORT_SIZES = [
 
 interface StudioViewProps {
   initialProject: StudioProject;
+  isAuthenticated?: boolean;
+  onRequireAuth?: () => void;
   onBack: () => void;
   onProjectChange?: (projectId: string) => void;
+  onProjectSaved?: (project: StudioProject) => void;
   onSaveToLibrary: (title: string, bytes: Uint8Array, source: 'created') => Promise<void>;
   onSendPosterToChat?: (payload: {
     title: string;
@@ -202,12 +206,16 @@ function ScrollDownPanel({
 
 export function StudioView({
   initialProject,
+  isAuthenticated = true,
+  onRequireAuth,
   onBack,
   onProjectChange,
+  onProjectSaved,
   onSaveToLibrary,
   onSendPosterToChat,
   onNotify,
 }: StudioViewProps) {
+  const { ext, resolvedLanguage } = useLanguage();
   const [project, setProject] = useState<StudioProject>(initialProject);
   const [historyPast, setHistoryPast] = useState<StudioProject[]>([]);
   const [historyFuture, setHistoryFuture] = useState<StudioProject[]>([]);
@@ -278,7 +286,8 @@ export function StudioView({
     }
   }, [project.customFonts]);
 
-  // Autosave debounced to IndexedDB
+  // Autosave debounced to IndexedDB (and optional cloud sync callback)
+  const cloudSyncTimerRef = useRef<number | null>(null);
   useEffect(() => {
     setSaveStatus('saving');
     if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current);
@@ -288,10 +297,19 @@ export function StudioView({
         .catch(() => setSaveStatus('saved'));
       onProjectChange?.(project.id);
     }, 450);
+
+    if (onProjectSaved) {
+      if (cloudSyncTimerRef.current !== null) window.clearTimeout(cloudSyncTimerRef.current);
+      cloudSyncTimerRef.current = window.setTimeout(() => {
+        onProjectSaved(project);
+      }, 1500);
+    }
+
     return () => {
       if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current);
+      if (cloudSyncTimerRef.current !== null) window.clearTimeout(cloudSyncTimerRef.current);
     };
-  }, [onProjectChange, project]);
+  }, [onProjectChange, onProjectSaved, project]);
 
   // Load saved projects when Projects tab opens
   const refreshSavedProjects = useCallback(async () => {
@@ -684,15 +702,20 @@ export function StudioView({
 
   // Real AI Graphic Designer Agent (generates & edits live poster layers directly + renders preview image)
   const runAiDesignTurn = async (promptOverride?: string, mode: 'create' | 'edit' | 'auto' = 'auto') => {
+    if (!isAuthenticated) {
+      onNotify('info', ext.studioAuthBanner);
+      onRequireAuth?.();
+      return;
+    }
     const q = (promptOverride ?? aiPrompt).trim();
     if (!q) {
-      onNotify('info', 'Describe the poster to create or the edit you want.');
+      onNotify('info', ext.studioPromptPlaceholder);
       return;
     }
     setAiLastPrompt(q);
     if (!promptOverride) setAiPrompt('');
     setAiBusy(mode === 'create' ? 'poster' : 'edit');
-    setAiStatusText('Planning your design...');
+    setAiStatusText(ext.aiPlanningDesign);
     const userEntry: StudioAiChatEntry = { id: makeId('u'), role: 'user', text: q };
     setAiChat((prev) => [...prev, userEntry]);
 
@@ -703,6 +726,7 @@ export function StudioView({
         activePage,
         mode,
         history: aiChat.slice(-6).map((m) => ({ role: m.role, content: m.text })),
+        language: resolvedLanguage,
         onStatus: (msg) => setAiStatusText(msg),
       });
 
@@ -771,21 +795,30 @@ export function StudioView({
       const resp = await fetch('/api/studio/ai', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ task: 'suggest-palette', prompt: aiPrompt || project.title }),
+        body: JSON.stringify({
+          task: 'suggest-palette',
+          prompt: aiPrompt || project.title,
+          language: resolvedLanguage,
+        }),
       });
-      const data = await resp.json();
-      if (!resp.ok) throw new Error(data.error || 'Could not suggest palettes.');
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) throw new Error(data.error || `${ext.aiErrorGeneric} (HTTP ${resp.status})`);
       setAiPalettes(data.palettes || []);
     } catch (err) {
-      onNotify('error', err instanceof Error ? err.message : 'Palette suggestion failed.');
+      onNotify('error', err instanceof Error ? err.message : ext.aiErrorGeneric);
     } finally {
       setAiBusy(null);
     }
   };
 
   const runAiImage = async () => {
+    if (!isAuthenticated) {
+      onNotify('info', ext.studioAuthBanner);
+      onRequireAuth?.();
+      return;
+    }
     if (!aiPrompt.trim()) {
-      onNotify('info', 'Describe the background or illustration you want.');
+      onNotify('info', ext.studioPromptPlaceholder);
       return;
     }
     setAiBusy('image');
@@ -795,12 +828,12 @@ export function StudioView({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ prompt: aiPrompt }),
       });
-      const data = await resp.json();
-      if (!resp.ok) throw new Error(data.error || 'Could not generate image.');
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) throw new Error(data.error || `${ext.aiErrorGeneric} (HTTP ${resp.status})`);
       updateBackground({ type: 'image', imageUrl: data.dataUrl, imageOpacity: 1, imageBlur: 0 });
-      onNotify('success', 'AI background applied!');
+      onNotify('success', ext.aiPosterUpdated);
     } catch (err) {
-      onNotify('error', err instanceof Error ? err.message : 'AI image generation failed.');
+      onNotify('error', err instanceof Error ? err.message : ext.aiErrorGeneric);
     } finally {
       setAiBusy(null);
     }
@@ -820,13 +853,14 @@ export function StudioView({
           width: project.width,
           height: project.height,
           existingText: summary || 'Empty canvas',
+          language: resolvedLanguage,
         }),
       });
-      const data = await resp.json();
-      if (!resp.ok) throw new Error(data.error || 'Could not generate tips.');
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) throw new Error(data.error || `${ext.aiErrorGeneric} (HTTP ${resp.status})`);
       setAiTips(data.text || '');
     } catch (err) {
-      onNotify('error', err instanceof Error ? err.message : 'Failed to get tips.');
+      onNotify('error', err instanceof Error ? err.message : ext.aiErrorGeneric);
     } finally {
       setAiBusy(null);
     }
@@ -837,16 +871,21 @@ export function StudioView({
     const resp = await fetch('/api/studio/ai', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ task: 'rewrite-copy', existingText: selectedLayer.text, tone }),
+      body: JSON.stringify({
+        task: 'rewrite-copy',
+        existingText: selectedLayer.text,
+        tone,
+        language: resolvedLanguage,
+      }),
     });
-    const data = await resp.json();
+    const data = await resp.json().catch(() => ({}));
     if (!resp.ok) {
-      onNotify('error', data.error || 'AI rewrite failed.');
+      onNotify('error', data.error || `${ext.aiErrorGeneric} (HTTP ${resp.status})`);
       return;
     }
     if (data.text) {
       updateLayer(selectedLayer.id, { text: data.text }, true);
-      onNotify('success', `Rewritten in ${tone} style.`);
+      onNotify('success', ext.done);
     }
   };
 
@@ -992,13 +1031,13 @@ export function StudioView({
   };
 
   const RAIL_ITEMS: Array<{ id: DrawerTab; label: string; icon: typeof LayoutTemplate }> = [
-    { id: 'templates', label: 'Templates', icon: LayoutTemplate },
-    { id: 'text', label: 'Text', icon: Type },
-    { id: 'elements', label: 'Elements', icon: Shapes },
+    { id: 'templates', label: ext.studioTemplates, icon: LayoutTemplate },
+    { id: 'text', label: ext.studioText, icon: Type },
+    { id: 'elements', label: ext.studioElements, icon: Shapes },
     { id: 'media', label: 'Media', icon: ImageIcon },
-    { id: 'background', label: 'Background', icon: Palette },
-    { id: 'layers', label: 'Layers', icon: Layers },
-    { id: 'ai', label: 'AI Design', icon: Sparkles },
+    { id: 'background', label: ext.studioBackground, icon: Palette },
+    { id: 'layers', label: ext.studioLayers, icon: Layers },
+    { id: 'ai', label: ext.studioAiDesignTitle, icon: Sparkles },
     { id: 'projects', label: 'Projects', icon: FolderOpen },
   ];
 
@@ -1595,7 +1634,7 @@ export function StudioView({
           <div className="flex items-center justify-between">
             <div className="text-[11px] font-semibold uppercase tracking-wider text-gray-300 flex items-center gap-1.5">
               <Sparkles className="w-3.5 h-3.5 text-[#EF4444]" />
-              AI Poster Designer
+              {ext.studioAiDesignTitle}
             </div>
             <div className="flex items-center gap-1">
               <button
@@ -1640,7 +1679,7 @@ export function StudioView({
                 runAiDesignTurn(undefined, 'auto');
               }
             }}
-            placeholder="Describe a poster to create or an edit to apply (e.g. 'Make the background black and gold' or 'Modern university tech summit flyer')..."
+            placeholder={ext.studioPromptPlaceholder}
             className="w-full p-3 rounded-xl bg-[#0B0E14] border border-white/15 text-xs text-white resize-none focus:outline-none focus:border-[#DC2626]"
           />
 
@@ -1652,7 +1691,7 @@ export function StudioView({
               className="h-10 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs font-semibold flex items-center justify-center gap-1.5 disabled:opacity-50"
             >
               {aiBusy === 'poster' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-              Generate Poster
+              {ext.studioGeneratePoster}
             </button>
             <button
               type="button"
@@ -1661,7 +1700,7 @@ export function StudioView({
               className="h-10 rounded-xl bg-white/12 hover:bg-white/20 text-white text-xs font-semibold flex items-center justify-center gap-1.5 disabled:opacity-50"
             >
               {aiBusy === 'edit' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sliders className="w-4 h-4" />}
-              Apply Edit
+              {ext.studioApplyEdit}
             </button>
           </div>
 
@@ -1673,7 +1712,7 @@ export function StudioView({
               className="w-full h-9 rounded-xl bg-emerald-600/90 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center justify-center gap-1.5 disabled:opacity-50"
             >
               {sendingToChat ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
-              Send Poster to Chat
+              {ext.studioSendToChat}
             </button>
           )}
 
@@ -1922,7 +1961,7 @@ export function StudioView({
             type="button"
             disabled={!historyPast.length}
             onClick={handleUndo}
-            title="Undo"
+            title={ext.studioUndo}
             className="w-9 h-9 rounded-full hover:bg-white/10 flex items-center justify-center disabled:opacity-30"
           >
             <Undo2 className="w-4 h-4" />
@@ -1931,7 +1970,7 @@ export function StudioView({
             type="button"
             disabled={!historyFuture.length}
             onClick={handleRedo}
-            title="Redo"
+            title={ext.studioRedo}
             className="w-9 h-9 rounded-full hover:bg-white/10 flex items-center justify-center disabled:opacity-30"
           >
             <Redo2 className="w-4 h-4" />
@@ -1939,7 +1978,7 @@ export function StudioView({
           <button
             type="button"
             onClick={() => openTab('layers')}
-            title="Layers"
+            title={ext.studioLayers}
             className="hidden sm:flex w-9 h-9 rounded-full hover:bg-white/10 items-center justify-center"
           >
             <Layers className="w-4 h-4" />
@@ -1949,11 +1988,11 @@ export function StudioView({
               type="button"
               disabled={sendingToChat}
               onClick={() => handleSendCurrentPosterToChat()}
-              title="Send poster image to chat"
+              title={ext.studioSendToChat}
               className="inline-flex items-center gap-1.5 h-9 px-2.5 sm:px-3 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold disabled:opacity-50"
             >
               {sendingToChat ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
-              <span className="hidden md:inline">Send to Chat</span>
+              <span className="hidden md:inline">{ext.studioSendToChat}</span>
             </button>
           )}
           <button
@@ -1962,7 +2001,7 @@ export function StudioView({
             className="inline-flex items-center gap-1.5 h-9 px-3 rounded-full bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs font-semibold"
           >
             <Download className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Export</span>
+            <span className="hidden sm:inline">{ext.studioExport}</span>
           </button>
           <button
             type="button"
@@ -1970,7 +2009,7 @@ export function StudioView({
               setExportFormat('png');
               handleExport('share');
             }}
-            title="Share"
+            title={ext.share}
             className="w-9 h-9 rounded-full hover:bg-white/10 flex items-center justify-center"
           >
             <Share2 className="w-4 h-4" />
@@ -2087,8 +2126,8 @@ export function StudioView({
           </div>
         )}
 
-        {/* CENTRAL CANVAS AREA */}
-        <div className="flex-1 min-w-0 min-h-0 flex flex-col">
+        {/* CENTRAL CANVAS AREA (forced LTR so RTL Arabic never mirrors poster geometry) */}
+        <div dir="ltr" className="flex-1 min-w-0 min-h-0 flex flex-col">
           <StudioCanvasStage
             page={activePage}
             width={project.width}
@@ -2614,7 +2653,7 @@ export function StudioView({
               className="mt-4 inline-flex items-center gap-2 px-5 h-11 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold shadow-xl"
             >
               <Send className="w-4 h-4" />
-              Send to Chat
+              {ext.studioSendToChat}
             </button>
           )}
         </div>

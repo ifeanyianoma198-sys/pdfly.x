@@ -132,6 +132,32 @@ export async function setMetaFlag(key: string, value: string): Promise<void> {
   await txPromise(STORE_META, 'readwrite', (s) => s.put({ key, value }));
 }
 
+export async function getAllChatThreads(): Promise<Array<{ id: string; messages: ChatMessage[] }>> {
+  const rows = await txPromise<Array<{ id: string; messages: ChatMessage[] }>>(
+    STORE_CHATS,
+    'readonly',
+    (s) => s.getAll()
+  );
+  return rows || [];
+}
+
+export async function clearAllLocalWorkspaceData(): Promise<void> {
+  const db = await openDb();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(
+      [STORE_DOCS, STORE_BLOBS, STORE_FOLDERS, STORE_CHATS, STORE_META],
+      'readwrite'
+    );
+    tx.objectStore(STORE_DOCS).clear();
+    tx.objectStore(STORE_BLOBS).clear();
+    tx.objectStore(STORE_FOLDERS).clear();
+    tx.objectStore(STORE_CHATS).clear();
+    tx.objectStore(STORE_META).clear();
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error || new Error('Failed to clear local workspace data.'));
+  });
+}
+
 export async function estimateStorageUsage(docs: PdfDocumentRecord[]): Promise<{
   usedBytes: number;
   quotaBytes: number;
