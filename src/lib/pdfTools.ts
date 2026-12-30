@@ -17,32 +17,142 @@ async function dataUrlToUint8(dataUrl: string): Promise<{ bytes: Uint8Array; isP
   return { bytes: new Uint8Array(ab), isPng: blob.type.includes('png') };
 }
 
+function readJpegExifOrientation(bytes: ArrayBuffer): number {
+  const view = new DataView(bytes);
+  if (view.byteLength < 4 || view.getUint16(0, false) !== 0xffd8) return 1;
+
+  let offset = 2;
+  while (offset + 4 <= view.byteLength) {
+    const marker = view.getUint16(offset, false);
+    if (marker === 0xffda || marker === 0xffd9) break;
+
+    if (marker !== 0xffe1) {
+      if ((marker & 0xff00) !== 0xff00) break;
+      const length = view.getUint16(offset + 2, false);
+      if (length < 2) break;
+      offset += 2 + length;
+      continue;
+    }
+
+    const segmentLength = view.getUint16(offset + 2, false);
+    const exifStart = offset + 4;
+    if (
+      segmentLength < 8 ||
+      exifStart + 6 > view.byteLength ||
+      view.getUint32(exifStart, false) !== 0x45786966 ||
+      view.getUint16(exifStart + 4, false) !== 0
+    ) {
+      offset += 2 + segmentLength;
+      continue;
+    }
+
+    const tiffStart = exifStart + 6;
+    if (tiffStart + 8 > view.byteLength) return 1;
+    const byteOrder = view.getUint16(tiffStart, false);
+    if (byteOrder !== 0x4949 && byteOrder !== 0x4d4d) return 1;
+    const littleEndian = byteOrder === 0x4949;
+    const ifdOffset = view.getUint32(tiffStart + 4, littleEndian);
+    const ifdStart = tiffStart + ifdOffset;
+    if (ifdStart + 2 > view.byteLength) return 1;
+
+    const count = view.getUint16(ifdStart, littleEndian);
+    for (let i = 0; i < count; i++) {
+      const entry = ifdStart + 2 + i * 12;
+      if (entry + 12 > view.byteLength) break;
+      if (view.getUint16(entry, littleEndian) === 0x0112) {
+        const orientation = view.getUint16(entry + 8, littleEndian);
+        return orientation >= 1 && orientation <= 8 ? orientation : 1;
+      }
+    }
+    return 1;
+  }
+  return 1;
+}
+
 async function rasterizeImageFileToJpeg(file: File): Promise<Uint8Array> {
   const url = URL.createObjectURL(file);
+  let bitmap: ImageBitmap | null = null;
   try {
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const el = new Image();
-      el.onload = () => resolve(el);
-      el.onerror = () => reject(new Error(`Unable to load image ${file.name}`));
-      el.src = url;
-    });
+    let img: CanvasImageSource;
+    let naturalWidth: number;
+    let naturalHeight: number;
+    let orientation = 1;
 
-    // Modern browsers decode JPEG EXIF orientation before exposing naturalWidth
-    // and naturalHeight. This single decode path avoids conflicting rotations.
-    const naturalWidth = img.naturalWidth || img.width;
-    const naturalHeight = img.naturalHeight || img.height;
+    if (typeof createImageBitmap === 'function') {
+      bitmap = await createImageBitmap(file, { imageOrientation: 'none' });
+      img = bitmap;
+      naturalWidth = bitmap.width;
+      naturalHeight = bitmap.height;
+      if (file.type === 'image/jpeg' || /\.jpe?g$/i.test(file.name)) {
+        orientation = readJpegExifOrientation(await file.arrayBuffer());
+      }
+    } else {
+      const el = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const image = new Image();
+        image.onload = () => resolve(image);
+        image.onerror = () => reject(new Error(`Unable to load image ${file.name}`));
+        image.src = url;
+      });
+      img = el;
+      naturalWidth = el.naturalWidth || el.width;
+      naturalHeight = el.naturalHeight || el.height;
+    }
+
+    const swapsDimensions = orientation >= 5 && orientation <= 8;
+    const outputWidth = swapsDimensions ? naturalHeight : naturalWidth;
+    const outputHeight = swapsDimensions ? naturalWidth : naturalHeight;
     const maxSide = 4096;
-    const resizeScale = Math.min(1, maxSide / Math.max(naturalWidth, naturalHeight));
-    const outputWidth = Math.max(1, Math.round(naturalWidth * resizeScale));
-    const outputHeight = Math.max(1, Math.round(naturalHeight * resizeScale));
+    const resizeScale = Math.min(1, maxSide / Math.max(outputWidth, outputHeight));
+    const canvasWidth = Math.max(1, Math.round(outputWidth * resizeScale));
+    const canvasHeight = Math.max(1, Math.round(outputHeight * resizeScale));
     const canvas = document.createElement('canvas');
-    canvas.width = outputWidth;
-    canvas.height = outputHeight;
+    canvas.width = canvasWidth;
+    canvas.height = canvasHeight;
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('Canvas unavailable.');
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(img, 0, 0, outputWidth, outputHeight);
+
+    const sx = canvasWidth / outputWidth;
+    const sy = canvasHeight / outputHeight;
+    ctx.save();
+    switch (orientation) {
+      case 2:
+        ctx.translate(canvasWidth, 0);
+        ctx.scale(-1, 1);
+        ctx.drawImage(img, 0, 0, canvasWidth, canvasHeight);
+        break;
+      case 3:
+        ctx.translate(canvasWidth, canvasHeight);
+        ctx.rotate(Math.PI);
+        ctx.drawImage(img, 0, 0, canvasWidth, canvasHeight);
+        break;
+      case 4:
+        ctx.translate(0, canvasHeight);
+        ctx.scale(1, -1);
+        ctx.drawImage(img, 0, 0, canvasWidth, canvasHeight);
+        break;
+      case 5:
+        ctx.transform(0, sy, sx, 0, 0, 0);
+        ctx.drawImage(img, 0, 0, canvasHeight, canvasWidth);
+        break;
+      case 6:
+        ctx.transform(0, sy, -sx, 0, canvasWidth, 0);
+        ctx.drawImage(img, 0, 0, canvasHeight, canvasWidth);
+        break;
+      case 7:
+        ctx.transform(0, -sy, -sx, 0, canvasWidth, canvasHeight);
+        ctx.drawImage(img, 0, 0, canvasHeight, canvasWidth);
+        break;
+      case 8:
+        ctx.transform(0, -sy, sx, 0, 0, canvasHeight);
+        ctx.drawImage(img, 0, 0, canvasHeight, canvasWidth);
+        break;
+      default:
+        ctx.drawImage(img, 0, 0, canvasWidth, canvasHeight);
+        break;
+    }
+    ctx.restore();
     const blob = await new Promise<Blob>((resolve, reject) => {
       canvas.toBlob(
         (b) => (b ? resolve(b) : reject(new Error('Image conversion failed'))),
@@ -52,6 +162,7 @@ async function rasterizeImageFileToJpeg(file: File): Promise<Uint8Array> {
     });
     return new Uint8Array(await blob.arrayBuffer());
   } finally {
+    bitmap?.close();
     URL.revokeObjectURL(url);
   }
 }
