@@ -1,0 +1,587 @@
+import type { IncomingMessage, ServerResponse } from 'http';
+import { GoogleGenAI } from '@google/genai';
+
+interface VercelRequest extends IncomingMessage {
+  method?: string;
+  body?: unknown;
+}
+
+interface VercelResponse extends ServerResponse {
+  status(code: number): VercelResponse;
+  json(data: unknown): void;
+}
+
+interface IncomingImage {
+  data: string;
+  mimeType: string;
+}
+
+const ALLOWED_IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
+
+const AI_LANGUAGE_NAMES: Record<string, string> = {
+  en: 'English',
+  ar: 'Arabic',
+  es: 'Spanish',
+  pt: 'Portuguese',
+  fr: 'French',
+  ko: 'Korean',
+  ja: 'Japanese',
+  id: 'Indonesian',
+  de: 'German',
+};
+
+function resolveAiLanguage(raw: unknown): { code: string; name: string } {
+  const c = typeof raw === 'string' ? raw.trim().toLowerCase().split('-')[0] : 'en';
+  return c in AI_LANGUAGE_NAMES ? { code: c, name: AI_LANGUAGE_NAMES[c] } : { code: 'en', name: 'English' };
+}
+
+function buildLanguageDirective(lang: { code: string; name: string }, isTranslateMode = false): string {
+  if (isTranslateMode) {
+    return `LANGUAGE RULE: Translate into the user's requested target language, or ${lang.name} (${lang.code}) if unspecified.`;
+  }
+  return `MANDATORY OUTPUT LANGUAGE: Write 100% of your entire response (headings, labels, explanations, summaries, quiz items, and notes) strictly in ${lang.name} (${lang.code}). NEVER switch back to English unless explicitly requested.`;
+}
+
+const MODE_PROMPTS: Record<string, string> = {
+  chat: 'Answer clearly and accurately like an expert tutor. DO NOT output GIVEN DATA / FORMULA / FINAL ANSWER headings for conceptual, general, writing, or non-calculation questions. Only use step-by-step GIVEN DATA and FORMULA sections when solving an actual math/physics/chemistry/engineering calculation problem.',
+  summarize:
+    'Provide a comprehensive, well-structured summary of the document with page references where identifiable.',
+  key_points:
+    'Distill this document into clear, informative bulleted key points grouped logically by topic.',
+  explain:
+    'Explain concepts clearly in simple language with concrete examples and a brief Key Takeaways recap.',
+  translate:
+    'Translate the content accurately and naturally while preserving headings, structure, numbers, formulas, and page references.',
+  extract:
+    'Extract key dates, names/entities, figures/metrics, action items, and main conclusions clearly.',
+  study_notes:
+    'Create structured, exam-ready study notes with headings, definitions, worked examples, and a review summary.',
+  math: `STRICT QUESTION AND SOLUTION MODE (for calculation/quantitative problems ONLY). Translate these 5 headings into the mandatory output language:
+## QUESTION
+## GIVEN DATA
+## FORMULA
+## SOLUTION
+## FINAL ANSWER`,
+  quiz:
+    'Generate a practice quiz based strictly on the provided document, image, or topic, with clear explanations.',
+  transcribe:
+    'Transcribe the EXACT content shown in the image verbatim and neatly.',
+  reconstruct:
+    'Analyze the document layout, preserve visual elements, decipher handwriting carefully, and output structured positioned blocks as JSON.',
+};
+
+const BASE_SYSTEM_INSTRUCTION = `You are a precise, accurate tutor and document assistant.
+
+CORE RULES:
+1. Answer general knowledge, academic questions, AND document questions directly and accurately.
+2. STRICTLY CONDITIONAL SOLVING FORMAT:
+   - ONLY use the structured headings (QUESTION / GIVEN DATA / FORMULA / SOLUTION / FINAL ANSWER, translated into the active output language) when the user is ACTUALLY asking you to solve a numerical/quantitative calculation problem OR in explicit math solving mode.
+   - For ALL other questions (chat, concepts, explanations, essays, summaries, advice, document Q&A, greetings), NEVER output "GIVEN DATA" or "FORMULA" headings!
+3. Never add unrequested greetings, fake problem statements, or filler phrases.
+4. Read attached PDF page images and photos directly; never tell the user to run OCR when images are provided.
+5. Format cleanly with Markdown headings, bullets, and bold highlights. Use plain Unicode math (x², √(x), π, ×, ÷, →) instead of LaTeX.`;
+
+function stripAiBoilerplate(raw: string, isMathMode: boolean): string {
+  let text = (raw || '').trim();
+  if (isMathMode) {
+    const qIdx = text.search(/^#{1,3}\s*(?:QUESTION|السؤال|PREGUNTA|PERGUNTA|FRAGE|질문|質問|PERTANYAAN)\b/im);
+    if (qIdx > 0) {
+      text = text.slice(qIdx).trim();
+    }
+  }
+  const lines = text.split(/\r?\n/);
+  const dropPatterns = [
+    /^\s*(?:sure[!,.]?\s+|certainly[!,.]?\s+|of course[!,.]?\s+)?based on the (?:image|photo|picture|document|pdf|uploaded)[^.\n]*[.:]?\s*$/i,
+    /^\s*(?:sure[!,.]?\s+|certainly[!,.]?\s+|okay[!,.]?\s+)?here (?:is|are) the (?:complete |full |detailed |step[- ]by[- ]step )*(?:solution|answer|breakdown|response|working)[^.\n]*[.:]?\s*$/i,
+    /^\s*let'?s solve this(?: problem| question| equation)?[.:!]?\s*$/i,
+    /^\s*since the (?:prompt|question|text) ends abruptly[^.\n]*[.:]?\s*$/i,
+    /^\s*hope this helps[!.]?\s*$/i,
+    /^\s*let me know if you (?:have|need)[^.\n]*[.:!]?\s*$/i,
+  ];
+  const filtered = lines.filter((line) => !dropPatterns.some((re) => re.test(line)));
+  return filtered.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+function getGeminiClient(): GoogleGenAI | null {
+  const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
+  if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
+    return null;
+  }
+  return new GoogleGenAI({ apiKey });
+}
+
+function getErrorStatus(error: unknown): number | undefined {
+  if (error && typeof error === 'object' && 'status' in error) {
+    const s = (error as { status?: unknown }).status;
+    if (typeof s === 'number') return s;
+  }
+  return undefined;
+}
+
+function isQuotaOrRateLimitError(error: unknown): boolean {
+  if (getErrorStatus(error) === 429) return true;
+  const msg = error instanceof Error ? error.message.toUpperCase() : '';
+  return msg.includes('RESOURCE_EXHAUSTED') || msg.includes('RATE LIMIT') || msg.includes('QUOTA');
+}
+
+function isModelUnavailableError(error: unknown): boolean {
+  if (getErrorStatus(error) === 404) return true;
+  const msg = error instanceof Error ? error.message.toUpperCase() : '';
+  return msg.includes('MODEL_NOT_FOUND') || msg.includes('NOT FOUND') || msg.includes('UNSUPPORTED MODEL');
+}
+
+function isAuthError(error: unknown): boolean {
+  const status = getErrorStatus(error);
+  if (status === 401 || status === 403) return true;
+  const msg = error instanceof Error ? error.message.toUpperCase() : '';
+  return msg.includes('API_KEY_INVALID') || msg.includes('PERMISSION_DENIED') || msg.includes('UNAUTHENTICATED');
+}
+
+function sanitizeImages(raw: unknown, maxCount = 4): IncomingImage[] {
+  if (!Array.isArray(raw)) return [];
+  const clean: IncomingImage[] = [];
+  for (const item of raw.slice(0, maxCount)) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as { data?: unknown; mimeType?: unknown; dataUrl?: unknown; pageNumber?: unknown };
+    let data = typeof obj.data === 'string' ? obj.data : '';
+    let mimeType = typeof obj.mimeType === 'string' ? obj.mimeType.toLowerCase() : '';
+    if (!data && typeof obj.dataUrl === 'string') {
+      const m = obj.dataUrl.match(/^data:([^;]+);base64,(.+)$/);
+      if (m) {
+        mimeType = m[1].toLowerCase();
+        data = m[2];
+      }
+    }
+    if (mimeType === 'image/jpg') mimeType = 'image/jpeg';
+    if (!data || !ALLOWED_IMAGE_MIMES.has(mimeType)) continue;
+    // Cap each encoded image to ~6MB base64
+    if (data.length > 8_000_000) continue;
+    clean.push({ data, mimeType });
+  }
+  return clean;
+}
+
+async function createWithFallback(
+  ai: GoogleGenAI,
+  primaryModel: string,
+  buildParams: (model: string, compact: boolean) => Parameters<GoogleGenAI['interactions']['create']>[0]
+): Promise<{ output_text?: string }> {
+  const attempts: Array<{ model: string; compact: boolean }> = [
+    { model: primaryModel, compact: false },
+  ];
+  if (primaryModel !== 'gemini-3.5-flash-lite') {
+    attempts.push({ model: 'gemini-3.5-flash-lite', compact: false });
+  }
+  attempts.push({ model: 'gemini-3.5-flash-lite', compact: true });
+
+  let lastError: unknown;
+  for (const attempt of attempts) {
+    try {
+      const result = await ai.interactions.create({
+        ...buildParams(attempt.model, attempt.compact),
+        stream: false,
+      } as Parameters<GoogleGenAI['interactions']['create']>[0]);
+      return result as { output_text?: string };
+    } catch (err) {
+      lastError = err;
+      if (isAuthError(err)) throw err;
+      if (isQuotaOrRateLimitError(err) || isModelUnavailableError(err)) {
+        console.warn(`Gemini attempt failed (${attempt.model}, compact=${attempt.compact}):`, err instanceof Error ? err.message : err);
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw lastError;
+}
+
+async function readJsonBody(req: VercelRequest): Promise<Record<string, unknown>> {
+  if (req.body && typeof req.body === 'object' && !Buffer.isBuffer(req.body)) {
+    return req.body as Record<string, unknown>;
+  }
+  if (typeof req.body === 'string') {
+    return req.body ? (JSON.parse(req.body) as Record<string, unknown>) : {};
+  }
+  if (Buffer.isBuffer(req.body)) {
+    const str = req.body.toString('utf8');
+    return str ? (JSON.parse(str) as Record<string, unknown>) : {};
+  }
+
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) {
+    chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : (chunk as Buffer));
+  }
+  const raw = Buffer.concat(chunks).toString('utf8').trim();
+  return raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+}
+
+export default async function handler(req: VercelRequest, res: VercelResponse) {
+  res.setHeader('Content-Type', 'application/json');
+
+  if (req.method === 'OPTIONS') {
+    res.setHeader('Allow', 'POST, OPTIONS');
+    res.status(204).end();
+    return;
+  }
+
+  if (req.method !== 'POST') {
+    res.setHeader('Allow', 'POST, OPTIONS');
+    res.status(405).json({ error: 'Method not allowed. Use POST.' });
+    return;
+  }
+
+  try {
+    const ai = getGeminiClient();
+    if (!ai) {
+      res.status(503).json({
+        error:
+          'GEMINI_API_KEY is not configured. Add GEMINI_API_KEY in your Vercel Project Settings > Environment Variables and redeploy.',
+      });
+      return;
+    }
+
+    let body: Record<string, unknown>;
+    try {
+      body = await readJsonBody(req);
+    } catch {
+      res.status(400).json({ error: 'Invalid JSON request body.' });
+      return;
+    }
+
+    const lang = resolveAiLanguage(body.language);
+    const fullDocText =
+      typeof body.documentText === 'string' ? body.documentText.slice(0, 60000) : '';
+    const compactDocText = fullDocText.slice(0, 22000);
+    const documentTitle =
+      typeof body.documentTitle === 'string' ? body.documentTitle.slice(0, 200) : '';
+    const prompt = typeof body.prompt === 'string' ? body.prompt.trim().slice(0, 10000) : '';
+    const mode = typeof body.mode === 'string' && body.mode in MODE_PROMPTS ? body.mode : 'chat';
+    const selectionText =
+      typeof body.selectionText === 'string' ? body.selectionText.trim().slice(0, 10000) : '';
+    const images = sanitizeImages(body.images, 4);
+    const pdfPageImages = sanitizeImages(body.pdfPageImages, 6);
+    const allImages = [...pdfPageImages, ...images];
+    const history = Array.isArray(body.history) ? body.history.slice(-10) : [];
+
+    if (!fullDocText && !selectionText && !prompt && allImages.length === 0) {
+      res.status(400).json({ error: 'Please type a question, attach an image, or upload a PDF.' });
+      return;
+    }
+
+    // Default to gemini-3.5-flash-lite (fast, vision-capable, strong reasoning with low/medium thinking)
+    const primaryModel = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
+    const thinkingLevel =
+      mode === 'math' ||
+      mode === 'explain' ||
+      mode === 'study_notes' ||
+      mode === 'quiz' ||
+      mode === 'transcribe' ||
+      mode === 'reconstruct' ||
+      allImages.length > 0
+        ? 'medium'
+        : 'low';
+
+    if (mode === 'reconstruct') {
+      const interaction = await createWithFallback(ai, primaryModel, (model) => {
+        const promptText =
+          prompt ||
+          'Analyze this document photo completely. Return every heading, paragraph, list, table, footer, divider, and EVERY visual element (photo, logo, diagram, chart, illustration, signature, stamp) with accurate normalized bounding boxes (0 to 1000).';
+        const inputPayload =
+          allImages.length > 0
+            ? [
+                { type: 'text' as const, text: promptText },
+                ...allImages.map((img) => ({
+                  type: 'image' as const,
+                  data: img.data,
+                  mime_type: img.mimeType,
+                })),
+              ]
+            : promptText;
+
+        return {
+          model,
+          input: inputPayload,
+          system_instruction: `You are an expert AI document layout reconstruction engine.
+Your job is to inspect a document image and reconstruct it as a clean, professional, layout-faithful structured JSON document.
+
+CRITICAL LAYOUT RULES:
+1. Preserve the ORIGINAL spatial layout faithfully using a 0..1000 normalized coordinate system where (0,0) is top-left and (1000,1000) is bottom-right.
+2. Keep columns, side-by-side blocks, centered titles, right-aligned dates/totals/signatures, and header logo positions EXACTLY where they appear relative to each other. DO NOT collapse multi-column layouts into one left-aligned column!
+3. Detect and include EVERY visual element as a block with type="image":
+   - Photographs, company logos, diagrams, charts, graphs, maps, drawings, decorative illustrations, handwritten signatures, official stamps/seals.
+   - Give each type="image" block a tight, accurate bounding box (xmin, ymin, xmax, ymax) so the client can crop and keep the actual visual inside the reconstructed document!
+   - NEVER omit images, logos, charts, or diagrams!
+4. Detect real tables as type="table" and populate tableRows (2D array of strings, row 0 = header if present). Keep exact numbers, currencies, totals, and column alignment!
+5. Classify text accurately:
+   - Main document title -> type="heading" (fontSize 18-24, bold=true)
+   - Section titles -> type="subheading" (fontSize 12.5-15, bold=true)
+   - Bullet or numbered lists -> type="list" (separate items with newlines, keep "- " or "1. ")
+   - Horizontal rules/lines -> type="divider"
+   - Bottom page footnotes/contact bars -> type="footer" (fontSize 8-9)
+   - Everything else -> type="paragraph" (fontSize 9.5-11.5)
+6. Handwriting & OCR Correction:
+   - Decipher messy, cursive, or unclear handwriting carefully using letter shapes and sentence context.
+   - Gently fix obvious spelling, grammar, and missing punctuation so poorly written notes become clean, professional text.
+   - NEVER invent missing information! NEVER silently change names, numbers, dates, phone numbers, emails, addresses, prices, totals, or formulas!
+   - If ANY word, name, number, or date cannot be read with confidence, keep your best guess wrapped like [?word?] (or [?]) and set needsReview=true with a brief reviewNote explaining what to double-check.
+7. For math/science formulas, write clean plain Unicode math (x², √(x), π, ×, ÷, =, →, ½) — NEVER LaTeX ($...$, \\frac).
+8. Ensure text blocks DO NOT overlap image blocks or each other. Return JSON matching the schema ONLY.`,
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema: {
+              type: 'object',
+              properties: {
+                title: { type: 'string' },
+                correctionSummary: { type: 'string' },
+                blocks: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    properties: {
+                      type: {
+                        type: 'string',
+                        enum: ['heading', 'subheading', 'paragraph', 'list', 'table', 'image', 'divider', 'footer'],
+                      },
+                      xmin: { type: 'number' },
+                      ymin: { type: 'number' },
+                      xmax: { type: 'number' },
+                      ymax: { type: 'number' },
+                      text: { type: 'string' },
+                      align: { type: 'string', enum: ['left', 'center', 'right'] },
+                      fontSize: { type: 'number' },
+                      bold: { type: 'boolean' },
+                      italic: { type: 'boolean' },
+                      tableRows: {
+                        type: 'array',
+                        items: {
+                          type: 'array',
+                          items: { type: 'string' },
+                        },
+                      },
+                      imageLabel: { type: 'string' },
+                      needsReview: { type: 'boolean' },
+                      reviewNote: { type: 'string' },
+                    },
+                    required: ['type', 'xmin', 'ymin', 'xmax', 'ymax', 'text'],
+                  },
+                },
+              },
+              required: ['title', 'blocks'],
+            },
+          },
+          generation_config: { thinking_level: 'medium' },
+          store: false,
+        };
+      });
+
+      const rawJson = interaction.output_text?.trim() || '{}';
+      let reconstructed: unknown;
+      try {
+        reconstructed = JSON.parse(rawJson);
+      } catch {
+        const start = rawJson.indexOf('{');
+        const end = rawJson.lastIndexOf('}');
+        if (start >= 0 && end > start) {
+          reconstructed = JSON.parse(rawJson.slice(start, end + 1));
+        } else {
+          res.status(502).json({ error: 'Could not parse reconstructed document layout. Please retry.' });
+          return;
+        }
+      }
+      res.status(200).json({ type: 'reconstruct', document: reconstructed });
+      return;
+    }
+
+    if (mode === 'transcribe') {
+      const interaction = await createWithFallback(ai, primaryModel, (model) => {
+        const promptText =
+          prompt ||
+          'Transcribe the exact content of this scanned document or handwritten page verbatim and neatly.';
+        const inputPayload =
+          allImages.length > 0
+            ? [
+                { type: 'text' as const, text: promptText },
+                ...allImages.map((img) => ({
+                  type: 'image' as const,
+                  data: img.data,
+                  mime_type: img.mimeType,
+                })),
+              ]
+            : promptText;
+        return {
+          model,
+          input: inputPayload,
+          system_instruction: `You are a precision verbatim OCR and handwriting transcription engine.
+RULES:
+1. Transcribe the EXACT words, numbers, symbols, punctuation, headings, bullet points, tables, and equations visible in the image(s).
+2. Even when handwriting is messy, rushed, cursive, faint, or partially unclear, use visual letter shapes and surrounding sentence context to carefully decipher the EXACT intended text.
+3. Preserve line breaks, paragraph structure, numbering, and layout cleanly and neatly.
+4. For equations or math/science symbols, write clean plain Unicode math (e.g. x², √(x), π, ×, ÷, =, →, ½) — NEVER use LaTeX ($...$, \\frac, \\text).
+5. DO NOT summarize, explain, paraphrase, answer questions written on the page, or add ANY extra words before or after.
+6. NEVER write phrases like "Here is the text", "This is the transcribed document", "Scanned document", "Transcription:", or markdown code fences.
+7. DO NOT invent or add text that is not on the page. If a word is genuinely unreadable even with context, write [?].
+Start immediately with the very first word visible on the page and end with the very last word.`,
+          generation_config: { thinking_level: 'medium' },
+          store: false,
+        };
+      });
+
+      const transcribed = (interaction.output_text ?? '')
+        .trim()
+        .replace(/^```[\w-]*\s*\n?/, '')
+        .replace(/\n?```$/, '')
+        .replace(/^(?:sure[!,.]?\s+|okay[!,.]?\s+|certainly[!,.]?\s+)?(?:here\s+is|this\s+is|below\s+is)\s+(?:the\s+)?(?:neat\s+|exact\s+|verbatim\s+|transcribed\s+|scanned\s+)*(?:text|transcription|content|document|page)[^\n:]*:\s*\n+/i, '')
+        .trim();
+      res.status(200).json({ type: 'text', text: transcribed });
+      return;
+    }
+
+    if (mode === 'quiz') {
+      const interaction = await createWithFallback(ai, primaryModel, (model, compact) => {
+        const activeImages = compact ? allImages.slice(0, 4) : allImages;
+        const textInput = `${documentTitle ? `Document Title: ${documentTitle}\n\n` : ''}${(compact ? compactDocText : fullDocText) || selectionText ? `Document Content:\n${(compact ? compactDocText : fullDocText) || selectionText}\n\n` : ''}${pdfPageImages.length > 0 ? `(${pdfPageImages.length} scanned PDF page image${pdfPageImages.length === 1 ? '' : 's'} attached — read all visible text and details from the page image(s).)\n\n` : ''}User request: ${prompt || 'Create 5 multiple-choice questions testing comprehension of key facts and concepts.'}`;
+        const content =
+          activeImages.length > 0
+            ? [
+                { type: 'text' as const, text: textInput },
+                ...activeImages.map((img) => ({
+                  type: 'image' as const,
+                  data: img.data,
+                  mime_type: img.mimeType,
+                })),
+              ]
+            : textInput;
+
+        return {
+          model,
+          input: content,
+          system_instruction: `${buildLanguageDirective(lang)}\nCreate concise, accurate multiple-choice quizzes grounded in the provided document, image, or topic. Return JSON only matching the schema. Include the source page/section in each explanation when available.`,
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema: {
+              type: 'object',
+              properties: {
+                title: { type: 'string' },
+                questions: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    properties: {
+                      question: { type: 'string' },
+                      options: { type: 'array', items: { type: 'string' } },
+                      correctIndex: { type: 'integer' },
+                      explanation: { type: 'string' },
+                      sourcePage: { type: 'string' },
+                    },
+                    required: ['question', 'options', 'correctIndex', 'explanation'],
+                  },
+                },
+              },
+              required: ['title', 'questions'],
+            },
+          },
+          generation_config: { thinking_level: 'low' },
+          store: false,
+        };
+      });
+
+      const rawJson = interaction.output_text?.trim() || '{}';
+      const quiz = JSON.parse(rawJson);
+      res.status(200).json({ type: 'quiz', quiz });
+      return;
+    }
+
+    const historyText = history
+      .filter(
+        (h: unknown): h is { role: 'user' | 'assistant'; content: string } =>
+          Boolean(
+            h &&
+              typeof h === 'object' &&
+              'content' in h &&
+              typeof (h as { content: unknown }).content === 'string' &&
+              'role' in h &&
+              ((h as { role: unknown }).role === 'user' || (h as { role: unknown }).role === 'assistant')
+          )
+      )
+      .map(
+        (h: { role: 'user' | 'assistant'; content: string }) =>
+          `${h.role === 'user' ? 'User' : 'Assistant'}: ${h.content.slice(0, 1800)}`
+      )
+      .join('\n\n');
+
+    const interaction = await createWithFallback(ai, primaryModel, (model, compact) => {
+      const docContent = compact ? compactDocText : fullDocText;
+      const activePdfImages = compact ? pdfPageImages.slice(0, 4) : pdfPageImages;
+      const activeUserImages = images;
+      const activeAllImages = [...activePdfImages, ...activeUserImages];
+
+      const composedPrompt = [
+        mode !== 'chat' ? `Task: ${MODE_PROMPTS[mode]}` : '',
+        docContent
+          ? `Attached PDF${documentTitle ? ` ("${documentTitle}")` : ''}:\n--- DOCUMENT START ---\n${docContent}\n--- DOCUMENT END ---`
+          : '',
+        activePdfImages.length > 0
+          ? `(${activePdfImages.length} scanned PDF page image${activePdfImages.length === 1 ? '' : 's'} attached FIRST in order — read all printed/handwritten text, equations, tables, and diagrams directly from them and treat them as the actual document content.)`
+          : '',
+        selectionText ? `Selected Excerpt:\n"""\n${selectionText}\n"""` : '',
+        historyText && !compact ? `Conversation history (maintain context for follow-ups):\n${historyText}` : '',
+        activeUserImages.length > 0
+          ? `(${activeUserImages.length} user-attached photo${activeUserImages.length === 1 ? '' : 's'} attached${activePdfImages.length > 0 ? ' AFTER the PDF page images' : ''} — examine carefully for handwritten or printed text, equations, diagrams, and details.)`
+          : '',
+        `User Question: ${prompt || (activeAllImages.length > 0 ? 'Read and explain what is shown in the attached document/image carefully.' : MODE_PROMPTS[mode])}`,
+      ]
+        .filter(Boolean)
+        .join('\n\n');
+
+      const inputPayload =
+        activeAllImages.length > 0
+          ? [
+              { type: 'text' as const, text: composedPrompt },
+              ...activeAllImages.map((img) => ({
+                type: 'image' as const,
+                data: img.data,
+                mime_type: img.mimeType,
+              })),
+            ]
+          : composedPrompt;
+
+      return {
+        model,
+        input: inputPayload,
+        system_instruction: `${buildLanguageDirective(lang, mode === 'translate')}\n\n${BASE_SYSTEM_INSTRUCTION}`,
+        generation_config: { thinking_level: thinkingLevel },
+        store: false,
+      };
+    });
+
+    const rawAnswer = interaction.output_text?.trim();
+    if (!rawAnswer) {
+      res.status(502).json({ error: 'The AI assistant returned an empty response. Please try again.' });
+      return;
+    }
+    const answer = stripAiBoilerplate(rawAnswer, mode === 'math');
+
+    res.status(200).json({ type: 'text', text: answer });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'AI request failed.';
+    console.error('AI assist error:', message);
+    if (isAuthError(error)) {
+      res.status(403).json({
+        error: `Invalid or unauthorized GEMINI_API_KEY. Please check your key in Vercel Environment Variables. (${message.slice(0, 160)})`,
+      });
+      return;
+    }
+    if (isQuotaOrRateLimitError(error)) {
+      const zeroLimit = /limit:\s*0\b/i.test(message);
+      res.status(429).json({
+        error: zeroLimit
+          ? 'Your Google Gemini API key has no available quota (limit: 0) for this model on its current plan. Try creating a fresh key in Google AI Studio or enabling billing.'
+          : `Gemini API rate limit reached on your API key. Wait ~60 seconds and try again. (${message.slice(0, 180)})`,
+      });
+      return;
+    }
+    res.status(500).json({ error: `AI Assistant error: ${message.slice(0, 220)}` });
+  }
+}

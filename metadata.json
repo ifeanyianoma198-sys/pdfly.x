@@ -1,0 +1,6 @@
+{
+  "name": "PDFLY – Smart PDF Tools",
+  "description": "All-in-one smart PDF reader, editor, organizer, converter, OCR scanner, and AI document assistant.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

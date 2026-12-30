@@ -1,0 +1,366 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html,
+  body {
+    font-family: var(--font-sans);
+    -webkit-tap-highlight-color: transparent;
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    overflow-x: clip;
+    overscroll-behavior-x: none;
+    touch-action: manipulation;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    width: 100%;
+    max-width: 100%;
+  }
+
+  /* Stop iOS Safari / mobile browsers from auto-zooming when focusing inputs (Mobile View only) */
+  @media (max-width: 767px) {
+    html:not(.pdfly-pc-mode) input,
+    html:not(.pdfly-pc-mode) textarea,
+    html:not(.pdfly-pc-mode) select {
+      font-size: 16px !important;
+    }
+  }
+
+  h1,
+  h2,
+  h3,
+  .font-display {
+    font-family: var(--font-display);
+    text-wrap: balance;
+    letter-spacing: -0.022em;
+  }
+
+  .dark body {
+    letter-spacing: 0.005em;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Tactile premium button micro-response */
+.btn-tactile {
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 160ms ease,
+    border-color 160ms ease,
+    box-shadow 180ms ease;
+}
+
+.btn-tactile:active:not(:disabled) {
+  transform: scale(0.975);
+}
+
+/* Soft studio elevation for floating paper & primary cards */
+.surface-card {
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 16px -8px rgba(15, 23, 42, 0.06);
+}
+
+.dark .surface-card {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 8px 24px -12px rgba(0, 0, 0, 0.55);
+}
+
+.surface-card-hover {
+  transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 180ms ease,
+    box-shadow 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.surface-card-hover:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px -2px rgba(15, 23, 42, 0.08), 0 14px 32px -12px rgba(15, 23, 42, 0.12);
+}
+
+.dark .surface-card-hover:hover {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 16px 36px -14px rgba(0, 0, 0, 0.72);
+}
+
+/* Studio desk backdrop behind PDF sheets inside the Reader */
+.pdf-desk-bg {
+  background-color: #eceff4;
+  background-image: radial-gradient(rgba(15, 23, 42, 0.06) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+.dark .pdf-desk-bg {
+  background-color: #090c12;
+  background-image: radial-gradient(rgba(148, 163, 184, 0.07) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+/* Crisp realistic paper sheet shadow */
+.pdf-sheet-shadow {
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08), 0 18px 44px -12px rgba(15, 23, 42, 0.18);
+}
+
+.dark .pdf-sheet-shadow {
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4), 0 24px 52px -12px rgba(0, 0, 0, 0.65);
+}
+
+/* Subtle paper-stack edge on multi-page thumbnails */
+.paper-stack-frame {
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.08),
+    0 6px 16px -6px rgba(15, 23, 42, 0.14);
+}
+
+.dark .paper-stack-frame {
+  box-shadow:
+    0 2px 4px rgba(0, 0, 0, 0.35),
+    0 10px 22px -8px rgba(0, 0, 0, 0.6);
+}
+
+/* Dark reading mode filter for PDF canvases only */
+.pdf-dark-reading {
+  filter: invert(0.92) hue-rotate(180deg) contrast(0.95);
+}
+
+/* Smooth reduced-motion compliant transitions */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Hide visible scrollbars globally while keeping scrolling smooth and natural */
+* {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+*::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* Compositor-only entrance animations */
+@keyframes pdflyFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.animate-pdfly-in {
+  animation: pdflyFadeIn 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes pdflyModalIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.animate-pdfly-modal {
+  animation: pdflyModalIn 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Smooth 60 FPS GPU-composited QR Scanner Laser Beam (Top <-> Bottom) */
+@keyframes pdflyLaserSweep {
+  0% {
+    transform: translate3d(0, 0%, 0);
+  }
+  100% {
+    transform: translate3d(0, 100%, 0);
+  }
+}
+
+.pdfly-laser-track {
+  position: absolute;
+  inset: 12px 10px;
+  pointer-events: none;
+  will-change: transform;
+  animation: pdflyLaserSweep 2s cubic-bezier(0.45, 0, 0.55, 1) infinite alternate;
+}
+
+.pdfly-laser-beam {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, transparent 0%, #ef4444 14%, #ff8f8f 50%, #ef4444 86%, transparent 100%);
+  box-shadow:
+    0 0 10px rgba(239, 68, 68, 0.95),
+    0 0 26px rgba(239, 68, 68, 0.7);
+}
+
+.pdfly-laser-trail {
+  position: absolute;
+  top: -28px;
+  left: 4%;
+  right: 4%;
+  height: 58px;
+  background: linear-gradient(
+    180deg,
+    rgba(239, 68, 68, 0) 0%,
+    rgba(239, 68, 68, 0.28) 48%,
+    rgba(239, 68, 68, 0.28) 52%,
+    rgba(239, 68, 68, 0) 100%
+  );
+  filter: blur(2px);
+}
+
+@keyframes pdflyCornerPulse {
+  0%, 100% {
+    opacity: 0.78;
+    filter: drop-shadow(0 0 4px rgba(239, 68, 68, 0.45));
+  }
+  50% {
+    opacity: 1;
+    filter: drop-shadow(0 0 12px rgba(239, 68, 68, 0.95));
+  }
+}
+
+.pdfly-corner-pulse {
+  animation: pdflyCornerPulse 1.8s ease-in-out infinite;
+}
+
+@keyframes pdflySuccessPop {
+  0% {
+    opacity: 0;
+    transform: scale(0.72);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.pdfly-success-pop {
+  animation: pdflySuccessPop 360ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes pdflyCheckDraw {
+  from {
+    stroke-dashoffset: 32;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.pdfly-check-path {
+  stroke-dasharray: 32;
+  stroke-dashoffset: 32;
+  animation: pdflyCheckDraw 420ms 120ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.pdfly-paused {
+  animation-play-state: paused !important;
+}
+
+@keyframes pdflyLaserSweepDown {
+  0% {
+    transform: translate3d(0, 0%, 0);
+  }
+  100% {
+    transform: translate3d(0, 100%, 0);
+  }
+}
+
+.pdfly-laser-confirm-down {
+  position: absolute;
+  inset: 12px 10px;
+  pointer-events: none;
+  will-change: transform;
+  animation: pdflyLaserSweepDown 900ms cubic-bezier(0.25, 0.46, 0.45, 0.94) forwards;
+}
+
+.pdfly-laser-beam-reading {
+  background: linear-gradient(90deg, transparent 0%, #f59e0b 14%, #fde68a 50%, #f59e0b 86%, transparent 100%);
+  box-shadow:
+    0 0 12px rgba(245, 158, 11, 0.95),
+    0 0 28px rgba(245, 158, 11, 0.72);
+}
+
+.pdfly-laser-trail-reading {
+  background: linear-gradient(
+    180deg,
+    rgba(245, 158, 11, 0) 0%,
+    rgba(245, 158, 11, 0.34) 55%,
+    rgba(245, 158, 11, 0.12) 100%
+  );
+}
+
+/* Smooth slide-up / slide-down animations for PDFLY Studio mobile bottom sheet */
+@keyframes pdflySheetSlideUp {
+  from {
+    transform: translate3d(0, 100%, 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.pdfly-sheet-enter {
+  animation: pdflySheetSlideUp 260ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes pdflySheetSlideDown {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(0, 100%, 0);
+  }
+}
+
+.pdfly-sheet-exit {
+  animation: pdflySheetSlideDown 220ms cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+
+@keyframes pdflyScrollBounce {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(3px);
+  }
+}
+
+.pdfly-scroll-bounce {
+  animation: pdflyScrollBounce 1.6s ease-in-out infinite;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+}
