@@ -59,6 +59,66 @@ async function rasterizeImageFileToJpeg(file: File): Promise<Uint8Array> {
   }
 }
 
+async function rasterizeImageDataUrlToJpeg(dataUrl: string): Promise<Uint8Array> {
+  const response = await fetch(dataUrl);
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Unable to load image.'));
+      el.src = url;
+    });
+
+    const naturalWidth = img.naturalWidth || img.width;
+    const naturalHeight = img.naturalHeight || img.height;
+    const maxSide = 4096;
+    const scale = Math.min(1, maxSide / Math.max(naturalWidth, naturalHeight));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(naturalHeight * scale));
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Canvas unavailable.');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+    const jpegBlob = await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob(
+        (value) => (value ? resolve(value) : reject(new Error('Image conversion failed'))),
+        'image/jpeg',
+        0.94
+      );
+    });
+    return new Uint8Array(await jpegBlob.arrayBuffer());
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+function getContainedImageLayout(imageWidth: number, imageHeight: number, margin = 12) {
+  const isLandscape = imageWidth > imageHeight * 1.12;
+  const pageWidth = isLandscape ? 841.89 : 595.28;
+  const pageHeight = isLandscape ? 595.28 : 841.89;
+  const availableWidth = pageWidth - margin * 2;
+  const availableHeight = pageHeight - margin * 2;
+  const scale = Math.min(
+    availableWidth / Math.max(imageWidth, 1),
+    availableHeight / Math.max(imageHeight, 1)
+  );
+  const drawWidth = imageWidth * scale;
+  const drawHeight = imageHeight * scale;
+  return {
+    pageWidth,
+    pageHeight,
+    drawWidth,
+    drawHeight,
+    offsetX: (pageWidth - drawWidth) / 2,
+    offsetY: (pageHeight - drawHeight) / 2,
+  };
+}
+
 export function parsePageRanges(rangeStr: string, totalPages: number): number[] {
   const cleaned = rangeStr.trim();
   if (!cleaned) return Array.from({ length: totalPages }, (_, i) => i);
@@ -613,29 +673,16 @@ export async function imagesToPdfBytes(files: File[]): Promise<Uint8Array> {
   for (const file of files) {
     const jpgBytes = await rasterizeImageFileToJpeg(file);
     const img = await doc.embedJpg(jpgBytes);
+    const layout = getContainedImageLayout(img.width, img.height, 12);
 
-    // Keep each image contained on a standard A4 page instead of creating a
-    // pixel-sized PDF page or stretching/cropping the image.
-    const isLandscape = img.width > img.height * 1.12;
-    const pageWidth = isLandscape ? 841.89 : 595.28;
-    const pageHeight = isLandscape ? 595.28 : 841.89;
-    // Fill the page while preserving the full image with proportional contain.
-    // No image pixels are cropped.
-    const margin = 0;
-    const availableWidth = pageWidth - margin * 2;
-    const availableHeight = pageHeight - margin * 2;
-    const scale = Math.min(
-      availableWidth / Math.max(img.width, 1),
-      availableHeight / Math.max(img.height, 1)
-    );
-    const drawWidth = img.width * scale;
-    const drawHeight = img.height * scale;
-    const offsetX = (pageWidth - drawWidth) / 2;
-    const offsetY = (pageHeight - drawHeight) / 2;
-
-    const page = doc.addPage([pageWidth, pageHeight]);
-    page.drawRectangle({ x: 0, y: 0, width: pageWidth, height: pageHeight, color: rgb(1, 1, 1) });
-    page.drawImage(img, { x: offsetX, y: offsetY, width: drawWidth, height: drawHeight });
+    const page = doc.addPage([layout.pageWidth, layout.pageHeight]);
+    page.drawRectangle({ x: 0, y: 0, width: layout.pageWidth, height: layout.pageHeight, color: rgb(1, 1, 1) });
+    page.drawImage(img, {
+      x: layout.offsetX,
+      y: layout.offsetY,
+      width: layout.drawWidth,
+      height: layout.drawHeight,
+    });
   }
   return doc.save();
 }
@@ -740,25 +787,23 @@ export async function imageDataUrlsToSearchablePdf(
   const font = await doc.embedFont(StandardFonts.Helvetica);
 
   for (const item of pages) {
-    const { bytes, isPng } = await dataUrlToUint8(item.dataUrl);
-    const img = isPng ? await doc.embedPng(bytes) : await doc.embedJpg(bytes);
-
-    // Fit cleanly onto a standard A4 page (portrait or landscape based on scan orientation)
-    const isLandscape = img.width > img.height * 1.12;
-    const pageW = isLandscape ? 841.89 : 595.28;
-    const pageH = isLandscape ? 595.28 : 841.89;
-    const margin = 8;
-    const availW = pageW - margin * 2;
-    const availH = pageH - margin * 2;
-    const scale = Math.min(availW / Math.max(img.width, 1), availH / Math.max(img.height, 1));
-    const drawW = img.width * scale;
-    const drawH = img.height * scale;
-    const offsetX = (pageW - drawW) / 2;
-    const offsetY = (pageH - drawH) / 2;
-
-    const page = doc.addPage([pageW, pageH]);
-    page.drawRectangle({ x: 0, y: 0, width: pageW, height: pageH, color: rgb(1, 1, 1) });
-    page.drawImage(img, { x: offsetX, y: offsetY, width: drawW, height: drawH });
+    const jpgBytes = await rasterizeImageDataUrlToJpeg(item.dataUrl);
+    const img = await doc.embedJpg(jpgBytes);
+    const layout = getContainedImageLayout(img.width, img.height, 12);
+    const page = doc.addPage([layout.pageWidth, layout.pageHeight]);
+    page.drawRectangle({
+      x: 0,
+      y: 0,
+      width: layout.pageWidth,
+      height: layout.pageHeight,
+      color: rgb(1, 1, 1),
+    });
+    page.drawImage(img, {
+      x: layout.offsetX,
+      y: layout.offsetY,
+      width: layout.drawWidth,
+      height: layout.drawHeight,
+    });
 
     // Embed invisible searchable OCR text layer aligned to real bounding boxes when available
     const positionedLines = (item.ocrLines || []).filter(
@@ -771,20 +816,20 @@ export async function imageDataUrlsToSearchablePdf(
         if (!clean || !l.bbox) continue;
         const srcW = l.imgW || img.width;
         const srcH = l.imgH || img.height;
-        const sx = drawW / srcW;
-        const sy = drawH / srcH;
+        const sx = layout.drawWidth / srcW;
+        const sy = layout.drawHeight / srcH;
         const boxW = Math.max(12, (l.bbox.x1 - l.bbox.x0) * sx);
         const boxH = Math.max(6, (l.bbox.y1 - l.bbox.y0) * sy);
-        const x = offsetX + l.bbox.x0 * sx;
-        const y = offsetY + drawH - l.bbox.y1 * sy;
+        const x = layout.offsetX + l.bbox.x0 * sx;
+        const y = layout.offsetY + layout.drawHeight - l.bbox.y1 * sy;
         let size = Math.max(6, Math.min(28, boxH * 0.85));
         const rawWidth = font.widthOfTextAtSize(clean, size);
         if (rawWidth > boxW && rawWidth > 0) {
           size = Math.max(4, size * (boxW / rawWidth));
         }
         page.drawText(clean.slice(0, 220), {
-          x: Math.max(0, Math.min(pageW - 8, x)),
-          y: Math.max(2, Math.min(pageH - size, y)),
+          x: Math.max(0, Math.min(layout.pageWidth - 8, x)),
+          y: Math.max(2, Math.min(layout.pageHeight - size, y)),
           size,
           font,
           opacity: 0.01,
@@ -797,11 +842,11 @@ export async function imageDataUrlsToSearchablePdf(
         .split(/\r?\n/)
         .filter((l) => l.trim().length > 0);
       if (safeLines.length > 0) {
-        const step = Math.max(9, Math.min(20, (drawH - 24) / safeLines.length));
+        const step = Math.max(9, Math.min(20, (layout.drawHeight - 24) / safeLines.length));
         safeLines.forEach((line, idx) => {
           page.drawText(line.slice(0, 200), {
-            x: offsetX + 12,
-            y: Math.max(offsetY + 6, offsetY + drawH - 20 - idx * step),
+            x: layout.offsetX + 12,
+            y: Math.max(layout.offsetY + 6, layout.offsetY + layout.drawHeight - 20 - idx * step),
             size: 9.5,
             font,
             opacity: 0.01,
