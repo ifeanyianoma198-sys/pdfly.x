@@ -34,7 +34,7 @@ export function PWAInstallButton({ variant = 'sidebar' }: PWAInstallButtonProps)
       ) : variant === 'banner' ? (
         <button
           onClick={handleClick}
-          className="btn-tactile inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-sm font-medium bg-white dark:bg-[#1E232D] border border-red-200 dark:border-red-900/60 text-[#DC2626] dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 rounded-xl whitespace-nowrap shrink-0"
+          className="btn-tactile w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-sm font-medium bg-white dark:bg-[#1E232D] border border-red-200 dark:border-red-900/60 text-[#DC2626] dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 rounded-xl whitespace-nowrap shrink-0"
         >
           <Download className="w-4 h-4" />
           Install App

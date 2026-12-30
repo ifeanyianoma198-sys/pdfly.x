@@ -1,5 +1,4 @@
 import { PDFDocument, StandardFonts, degrees, rgb } from '@cantoo/pdf-lib';
-import { orientation as readExifOrientation } from 'exifr';
 import type { PdfAnnotationItem } from '../types/pdf';
 import { destroyPdfDoc, loadPdfJsDoc } from './pdfEngine';
 
@@ -21,36 +20,46 @@ async function dataUrlToUint8(dataUrl: string): Promise<{ bytes: Uint8Array; isP
 async function rasterizeImageFileToJpeg(file: File): Promise<Uint8Array> {
   const url = URL.createObjectURL(file);
   try {
-    let source: CanvasImageSource;
-    let rawWidth = 0;
-    let rawHeight = 0;
-    let phoneOrientation = 1;
+    let image: CanvasImageSource;
+    let orientedWidth = 0;
+    let orientedHeight = 0;
 
+    // Prefer the browser-native EXIF decoder. This is the only phone-safe path:
+    // the returned bitmap is already upright, with the correct width and height.
+    // Do not parse EXIF or apply another canvas rotation afterward.
     if (typeof createImageBitmap === 'function') {
-      const bitmap = await createImageBitmap(file, { imageOrientation: 'none' });
-      source = bitmap;
-      rawWidth = bitmap.width;
-      rawHeight = bitmap.height;
-      phoneOrientation = (await readExifOrientation(file).catch(() => 1)) || 1;
+      try {
+        const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+        image = bitmap;
+        orientedWidth = bitmap.width;
+        orientedHeight = bitmap.height;
+      } catch {
+        const el = await new Promise<HTMLImageElement>((resolve, reject) => {
+          const loaded = new Image();
+          loaded.onload = () => resolve(loaded);
+          loaded.onerror = () => reject(new Error(`Unable to load image ${file.name}`));
+          loaded.src = url;
+        });
+        image = el;
+        orientedWidth = el.naturalWidth || el.width;
+        orientedHeight = el.naturalHeight || el.height;
+      }
     } else {
-      const image = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = await new Promise<HTMLImageElement>((resolve, reject) => {
         const el = new Image();
         el.onload = () => resolve(el);
         el.onerror = () => reject(new Error(`Unable to load image ${file.name}`));
         el.src = url;
       });
-      source = image;
-      rawWidth = image.naturalWidth || image.width;
-      rawHeight = image.naturalHeight || image.height;
+      image = el;
+      orientedWidth = el.naturalWidth || el.width;
+      orientedHeight = el.naturalHeight || el.height;
     }
 
-    const swapsDimensions = phoneOrientation >= 5 && phoneOrientation <= 8;
-    const outputWidth = swapsDimensions ? rawHeight : rawWidth;
-    const outputHeight = swapsDimensions ? rawWidth : rawHeight;
     const maxSide = 4096;
-    const resizeScale = Math.min(1, maxSide / Math.max(outputWidth, outputHeight));
-    const canvasWidth = Math.max(1, Math.round(outputWidth * resizeScale));
-    const canvasHeight = Math.max(1, Math.round(outputHeight * resizeScale));
+    const resizeScale = Math.min(1, maxSide / Math.max(orientedWidth, orientedHeight));
+    const canvasWidth = Math.max(1, Math.round(orientedWidth * resizeScale));
+    const canvasHeight = Math.max(1, Math.round(orientedHeight * resizeScale));
     const canvas = document.createElement('canvas');
     canvas.width = canvasWidth;
     canvas.height = canvasHeight;
@@ -58,51 +67,7 @@ async function rasterizeImageFileToJpeg(file: File): Promise<Uint8Array> {
     if (!ctx) throw new Error('Canvas unavailable.');
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-    // Phone JPEGs store pixels in the camera's capture direction plus an EXIF
-    // orientation tag. Transform the raw pixels once so output is genuinely upright.
-    ctx.save();
-    switch (phoneOrientation) {
-      case 2:
-        ctx.translate(canvasWidth, 0);
-        ctx.scale(-1, 1);
-        ctx.drawImage(source, 0, 0, canvasWidth, canvasHeight);
-        break;
-      case 3:
-        ctx.translate(canvasWidth, canvasHeight);
-        ctx.rotate(Math.PI);
-        ctx.drawImage(source, 0, 0, canvasWidth, canvasHeight);
-        break;
-      case 4:
-        ctx.translate(0, canvasHeight);
-        ctx.scale(1, -1);
-        ctx.drawImage(source, 0, 0, canvasWidth, canvasHeight);
-        break;
-      case 5:
-        ctx.transform(0, canvasHeight / rawHeight, canvasWidth / rawWidth, 0, 0, 0);
-        ctx.drawImage(source, 0, 0, canvasHeight, canvasWidth);
-        break;
-      case 6:
-        ctx.translate(canvasWidth, 0);
-        ctx.rotate(Math.PI / 2);
-        ctx.drawImage(source, 0, 0, canvasHeight, canvasWidth);
-        break;
-      case 7:
-        ctx.translate(canvasWidth, canvasHeight);
-        ctx.rotate(Math.PI);
-        ctx.scale(-1, 1);
-        ctx.drawImage(source, 0, 0, canvasHeight, canvasWidth);
-        break;
-      case 8:
-        ctx.translate(0, canvasHeight);
-        ctx.rotate(-Math.PI / 2);
-        ctx.drawImage(source, 0, 0, canvasHeight, canvasWidth);
-        break;
-      default:
-        ctx.drawImage(source, 0, 0, canvasWidth, canvasHeight);
-        break;
-    }
-    ctx.restore();
+    ctx.drawImage(image, 0, 0, canvasWidth, canvasHeight);
     const blob = await new Promise<Blob>((resolve, reject) => {
       canvas.toBlob(
         (b) => (b ? resolve(b) : reject(new Error('Image conversion failed'))),

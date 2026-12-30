@@ -21,6 +21,10 @@ export default defineConfig(() => {
           theme_color: '#DC2626',
           background_color: '#ffffff',
           display: 'standalone',
+          display_override: ['window-controls-overlay', 'standalone', 'minimal-ui'],
+          orientation: 'any',
+          prefer_related_applications: false,
+          categories: ['productivity', 'utilities'],
           start_url: '/',
           scope: '/',
           icons: [

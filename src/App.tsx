@@ -1098,6 +1098,11 @@ export default function App() {
           className="fixed -top-[9999px] -left-[9999px] w-px h-px opacity-0 pointer-events-none"
           {...({ webkitdirectory: '', directory: '' } as React.InputHTMLAttributes<HTMLInputElement>)}
         />
+        <div className="fixed bottom-3 left-3 right-3 z-40 md:hidden pointer-events-none">
+          <div className="pointer-events-auto max-w-sm mx-auto rounded-2xl shadow-2xl border border-[#E5E7EB] dark:border-[#252C3B] bg-white/95 dark:bg-[#161920]/95 backdrop-blur-md p-2">
+            <PWAInstallButton variant="banner" />
+          </div>
+        </div>
 
         {/* Desktop Sidebar */}
         <aside className="hidden lg:flex flex-col w-60 shrink-0 bg-white dark:bg-[#10141D] border-r border-[#E4E7EC] dark:border-[#1E2534] lg:fixed lg:inset-y-0 lg:left-0 lg:z-30 h-dvh overflow-hidden no-print">
