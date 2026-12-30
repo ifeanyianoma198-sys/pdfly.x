@@ -2170,22 +2170,139 @@ export function StudioView({
             );
           })}
           {selectedLayer && (
-            <button
-              type="button"
-              onClick={() => openStyleSection('position')}
-              className={`lg:hidden w-[46px] sm:w-14 py-1.5 sm:py-2 rounded-xl flex flex-col items-center gap-0.5 transition-colors mt-1 border-t border-white/10 pt-2 ${
-                drawerTab === 'style' ? 'bg-[#DC2626]/20 text-[#FCA5A5]' : 'text-gray-300 hover:text-white hover:bg-white/5'
-              }`}
-            >
-              <Sliders className="w-4 h-4" />
-              <span className="text-[8.5px] font-medium leading-tight">{ext.edit}</span>
-            </button>
+            <div className="w-full mt-1 pt-1.5 border-t border-white/10 flex flex-col items-center gap-0.5">
+              <button
+                type="button"
+                onClick={() => openStyleSection('position')}
+                title={ext.edit}
+                className={`lg:hidden w-[46px] sm:w-14 py-1.5 rounded-xl flex flex-col items-center gap-0.5 transition-colors ${
+                  drawerTab === 'style' ? 'bg-[#DC2626]/20 text-[#FCA5A5]' : 'text-gray-200 hover:text-white hover:bg-white/5'
+                }`}
+              >
+                <Sliders className="w-4 h-4" />
+                <span className="text-[8.5px] font-medium leading-tight truncate max-w-full px-0.5">{ext.edit}</span>
+              </button>
+              {selectedLayer.type === 'text' && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => openStyleSection('font')}
+                    title={ui.font}
+                    className="lg:hidden w-[46px] sm:w-14 py-1.5 rounded-xl flex flex-col items-center gap-0.5 text-gray-300 hover:text-white hover:bg-white/5 transition-colors"
+                  >
+                    <Type className="w-4 h-4" />
+                    <span className="text-[8.5px] font-medium leading-tight truncate max-w-full px-0.5">{ui.font}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openStyleSection('color')}
+                    title={ui.color}
+                    className="lg:hidden w-[46px] sm:w-14 py-1.5 rounded-xl flex flex-col items-center gap-0.5 text-gray-300 hover:text-white hover:bg-white/5 transition-colors"
+                  >
+                    <Palette className="w-4 h-4" />
+                    <span className="text-[8.5px] font-medium leading-tight truncate max-w-full px-0.5">{ui.color}</span>
+                  </button>
+                </>
+              )}
+              {selectedLayer.type === 'image' && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => openStyleSection('bg')}
+                    title={ui.bgCrop}
+                    className="lg:hidden w-[46px] sm:w-14 py-1.5 rounded-xl flex flex-col items-center gap-0.5 text-gray-300 hover:text-white hover:bg-white/5 transition-colors"
+                  >
+                    <ImageIcon className="w-4 h-4" />
+                    <span className="text-[8.5px] font-medium leading-tight truncate max-w-full px-0.5">{ui.bgCrop}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openStyleSection('filters')}
+                    title={ui.filters}
+                    className="lg:hidden w-[46px] sm:w-14 py-1.5 rounded-xl flex flex-col items-center gap-0.5 text-gray-300 hover:text-white hover:bg-white/5 transition-colors"
+                  >
+                    <Sparkles className="w-4 h-4" />
+                    <span className="text-[8.5px] font-medium leading-tight truncate max-w-full px-0.5">{ui.filters}</span>
+                  </button>
+                </>
+              )}
+              {selectedLayer.type === 'shape' && (
+                <button
+                  type="button"
+                  onClick={() => openStyleSection('color')}
+                  title={ui.color}
+                  className="lg:hidden w-[46px] sm:w-14 py-1.5 rounded-xl flex flex-col items-center gap-0.5 text-gray-300 hover:text-white hover:bg-white/5 transition-colors"
+                >
+                  <Palette className="w-4 h-4" />
+                  <span className="text-[8.5px] font-medium leading-tight truncate max-w-full px-0.5">{ui.color}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => moveLayerOrder(selectedLayer.id, 'forward')}
+                title="Bring forward"
+                className="w-[46px] sm:w-14 py-1.5 rounded-xl flex flex-col items-center gap-0.5 text-gray-300 hover:text-white hover:bg-white/5 transition-colors"
+              >
+                <ArrowUp className="w-4 h-4" />
+                <span className="text-[8.5px] font-medium leading-tight">+1</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => moveLayerOrder(selectedLayer.id, 'backward')}
+                title="Send backward"
+                className="w-[46px] sm:w-14 py-1.5 rounded-xl flex flex-col items-center gap-0.5 text-gray-300 hover:text-white hover:bg-white/5 transition-colors"
+              >
+                <ArrowDown className="w-4 h-4" />
+                <span className="text-[8.5px] font-medium leading-tight">-1</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => duplicateLayer(selectedLayer.id)}
+                title={ext.copy}
+                className="w-[46px] sm:w-14 py-1.5 rounded-xl flex flex-col items-center gap-0.5 text-gray-300 hover:text-white hover:bg-white/5 transition-colors"
+              >
+                <Copy className="w-4 h-4" />
+                <span className="text-[8.5px] font-medium leading-tight truncate max-w-full px-0.5">{ext.copy}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => updateLayer(selectedLayer.id, { locked: !selectedLayer.locked }, true)}
+                title={selectedLayer.locked ? 'Unlock' : 'Lock'}
+                className="w-[46px] sm:w-14 py-1.5 rounded-xl flex flex-col items-center gap-0.5 text-gray-300 hover:text-white hover:bg-white/5 transition-colors"
+              >
+                {selectedLayer.locked ? <Lock className="w-4 h-4 text-amber-400" /> : <Unlock className="w-4 h-4" />}
+                <span className="text-[8.5px] font-medium leading-tight truncate max-w-full px-0.5">
+                  {selectedLayer.locked ? 'Unlock' : 'Lock'}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => deleteLayer(selectedLayer.id)}
+                title={ext.delete}
+                className="w-[46px] sm:w-14 py-1.5 rounded-xl flex flex-col items-center gap-0.5 text-red-400 hover:bg-red-500/15 transition-colors"
+              >
+                <Trash2 className="w-4 h-4" />
+                <span className="text-[8.5px] font-medium leading-tight truncate max-w-full px-0.5">{ext.delete}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedId(null);
+                  setDrawerTab((prev) => (prev === 'style' ? null : prev));
+                }}
+                title={ext.done}
+                className="w-[46px] sm:w-14 py-1.5 rounded-xl flex flex-col items-center gap-0.5 text-emerald-400 hover:bg-emerald-500/15 transition-colors"
+              >
+                <Check className="w-4 h-4" />
+                <span className="text-[8.5px] font-medium leading-tight truncate max-w-full px-0.5">{ext.done}</span>
+              </button>
+            </div>
           )}
         </aside>
 
         {/* Collapsible Horizontal Side Tool Drawer */}
         {drawerTab && (drawerTab !== 'style' || (pcHorizontal && selectedLayer)) && (
-          <div className={`${pcHorizontal ? 'flex' : 'hidden lg:flex'} flex-col w-[200px] sm:w-[265px] lg:w-[290px] shrink-0 bg-[#151A24] border-r border-white/10 ${drawerTab === 'style' ? 'lg:hidden' : ''}`}>
+          <div className={`${pcHorizontal ? 'flex' : 'hidden lg:flex'} flex-col w-[184px] sm:w-[255px] lg:w-[290px] shrink-0 bg-[#151A24] border-r border-white/10 ${drawerTab === 'style' ? 'lg:hidden' : ''}`}>
             <div className="h-10 px-3 border-b border-white/10 flex items-center justify-between shrink-0">
               <span className="text-[11px] font-bold uppercase tracking-wider text-gray-300 truncate">
                 {drawerTab === 'style'
@@ -2226,6 +2343,7 @@ export function StudioView({
             onOpenLayers={() => openTab('layers')}
             onFitZoom={fitZoom}
             fitRequestToken={fitRequestToken}
+            hideFloatingControls={pcHorizontal}
           />
 
           {/* Bottom Page Strip + Zoom Controls */}
@@ -2355,8 +2473,8 @@ export function StudioView({
         </aside>
       </div>
 
-      {/* MOBILE BOTTOM CONTEXTUAL TOOLBAR (compact horizontal bar when layer selected OR in non-PC portrait view) */}
-      <nav className={`${pcHorizontal && !selectedLayer ? 'hidden' : 'lg:hidden'} h-[58px] px-1.5 bg-[#12161F] border-t border-white/10 flex items-center gap-1 overflow-x-auto pb-safe shrink-0`}>
+      {/* MOBILE BOTTOM CONTEXTUAL TOOLBAR (only in Phone mode; hidden completely in PC View) */}
+      <nav className={`${pcHorizontal ? 'hidden' : 'lg:hidden'} h-[58px] px-1.5 bg-[#12161F] border-t border-white/10 flex items-center gap-1 overflow-x-auto pb-safe shrink-0`}>
         {selectedLayer ? (
           <>
             <button
@@ -2474,8 +2592,8 @@ export function StudioView({
         )}
       </nav>
 
-      {/* Mobile Draggable Slide-Up / Slide-Down Bottom Sheet */}
-      {mobileSheetOpen && drawerTab && (
+      {/* Mobile Draggable Slide-Up / Slide-Down Bottom Sheet (Phone mode only) */}
+      {!pcHorizontal && mobileSheetOpen && drawerTab && (
         <>
           <div
             onClick={closeMobileSheet}

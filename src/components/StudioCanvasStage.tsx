@@ -36,6 +36,7 @@ interface StudioCanvasStageProps {
   onOpenLayers: () => void;
   onFitZoom: (availableW: number, availableH: number) => void;
   fitRequestToken?: number;
+  hideFloatingControls?: boolean;
 }
 
 function getMaskCss(mask: StudioMaskShape | undefined, radius = 0): React.CSSProperties {
@@ -202,6 +203,7 @@ export function StudioCanvasStage({
   onOpenLayers,
   onFitZoom,
   fitRequestToken,
+  hideFloatingControls = false,
 }: StudioCanvasStageProps) {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const lastTapRef = useRef<{ id: string; time: number } | null>(null);
@@ -423,22 +425,28 @@ export function StudioCanvasStage({
         }}
       />
 
-      {/* Floating circular Layers button (top-right, matching Adobe Express reference) */}
-      <button
-        type="button"
-        onClick={(e) => {
-          e.stopPropagation();
-          onOpenLayers();
-        }}
-        title="Layers"
-        aria-label="Open Layers panel"
-        className="lg:hidden sticky top-3 float-right mr-3 z-30 w-11 h-11 rounded-2xl bg-[#1A202E]/92 hover:bg-[#252D40] border border-white/15 shadow-xl flex items-center justify-center text-white backdrop-blur-md"
-      >
-        <Layers className="w-5 h-5" />
-      </button>
+      {/* Floating circular Layers button (hidden in PC View where Layers lives in the sidebar rail) */}
+      {!hideFloatingControls && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onOpenLayers();
+          }}
+          title="Layers"
+          aria-label="Open Layers panel"
+          className="lg:hidden sticky top-3 float-right mr-3 z-30 w-11 h-11 rounded-2xl bg-[#1A202E]/92 hover:bg-[#252D40] border border-white/15 shadow-xl flex items-center justify-center text-white backdrop-blur-md"
+        >
+          <Layers className="w-5 h-5" />
+        </button>
+      )}
 
       {/* Safe Scrollable Centering Wrapper (prevents top/left clipping when zoomed past 100%) */}
-      <div className="min-w-full min-h-full grid place-items-center p-7 sm:p-12 pt-16 sm:pt-14 pb-16 clear-both">
+      <div
+        className={`min-w-full min-h-full grid place-items-center clear-both ${
+          hideFloatingControls ? 'p-4 sm:p-8' : 'p-7 sm:p-12 pt-16 sm:pt-14 pb-16'
+        }`}
+      >
       {/* Scaled Canvas Artboard */}
       <div
         className="relative shrink-0 shadow-[0_24px_80px_rgba(0,0,0,0.65)] ring-1 ring-white/10"
@@ -761,8 +769,8 @@ export function StudioCanvasStage({
       </div>
       </div>
 
-      {/* Floating Quick Action Pill for Selected Layer (docked top-center so it never collides with bottom toolbar/sheet) */}
-      {selectedLayer && !editingTextId && (
+      {/* Floating Quick Action Pill for Selected Layer (hidden in PC View so nothing covers the poster) */}
+      {!hideFloatingControls && selectedLayer && !editingTextId && (
         <div
           onClick={(e) => e.stopPropagation()}
           className="fixed lg:absolute top-[68px] lg:top-3 left-1/2 -translate-x-1/2 z-30 flex items-center gap-0.5 px-1.5 py-1 rounded-full bg-[#191F2C]/95 border border-white/15 shadow-2xl backdrop-blur-md text-white max-w-[calc(100vw-116px)] overflow-x-auto"
