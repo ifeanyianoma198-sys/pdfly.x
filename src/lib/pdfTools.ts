@@ -643,7 +643,9 @@ export async function imagesToPdfBytes(files: File[]): Promise<Uint8Array> {
     const isLandscape = img.width > img.height * 1.12;
     const pageWidth = isLandscape ? 841.89 : 595.28;
     const pageHeight = isLandscape ? 595.28 : 841.89;
-    const margin = 36;
+    // Use nearly the full printable page so uploaded photos do not look small,
+    // but keep a tiny margin to avoid clipping on printers and viewers.
+    const margin = 8;
     const availableWidth = pageWidth - margin * 2;
     const availableHeight = pageHeight - margin * 2;
     const scale = Math.min(
