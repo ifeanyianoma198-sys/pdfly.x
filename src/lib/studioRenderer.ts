@@ -9,6 +9,8 @@ import {
   type StudioShapeKind,
 } from '../types/studio';
 
+pdfjsLib.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
+
 function safeRoundRect(
   ctx: CanvasRenderingContext2D,
   x: number,

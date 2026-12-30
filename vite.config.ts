@@ -49,7 +49,7 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
+          globPatterns: ['**/*.{js,mjs,css,html,ico,png,svg,woff,woff2}'],
           maximumFileSizeToCacheInBytes: 12 * 1024 * 1024,
           navigateFallbackDenylist: [/^\/api\//],
           runtimeCaching: [
@@ -78,6 +78,24 @@ export default defineConfig(() => {
           type: 'module',
         },
       }),
+      // Keep PDF.js worker loading independent of Vite's hashed asset names.
+      // A stable path also prevents stale service-worker deployments from
+      // trying to dynamically import a worker URL that no longer exists.
+      {
+        name: 'copy-pdfjs-worker',
+        apply: 'build',
+        closeBundle(error?: Error): void {
+          if (error) {
+            return;
+          }
+          const distDir = path.resolve(__dirname, 'dist');
+          const workerSource = path.resolve(__dirname, 'node_modules/pdfjs-dist/build/pdf.worker.min.mjs');
+          const workerDestination = path.resolve(distDir, 'pdf.worker.min.mjs');
+          if (fs.existsSync(distDir) && fs.existsSync(workerSource)) {
+            fs.copyFileSync(workerSource, workerDestination);
+          }
+        },
+      },
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." (e.g. generate_image output) still resolve
       // in production builds. Do not remove.

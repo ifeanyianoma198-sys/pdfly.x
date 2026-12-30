@@ -52,6 +52,8 @@ import type { ReconstructedDocument } from '../types/reconstruct';
 import { SignatureModal } from './SignatureModal';
 import { ReconstructEditorModal } from './ReconstructEditorModal';
 
+pdfjsLib.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
+
 type EditorTool =
   | 'select'
   | 'text'
