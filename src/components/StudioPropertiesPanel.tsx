@@ -15,10 +15,10 @@ import {
   Italic,
   Loader2,
   RotateCcw,
-  Sparkles,
   Trash2,
   Underline,
   Upload,
+  Wand2,
 } from 'lucide-react';
 import {
   STUDIO_COLOR_SWATCHES,
@@ -340,7 +340,7 @@ export function StudioPropertiesPanel({
                 onClick={() => handleRewrite(tone.toLowerCase())}
                 className="inline-flex items-center gap-1 px-2.5 h-7 rounded-full bg-red-500/15 hover:bg-red-500/25 border border-red-400/30 text-red-200 text-[11px] font-medium disabled:opacity-50"
               >
-                {rewriting ? <Loader2 className="w-3 h-3 animate-spin" /> : <Sparkles className="w-3 h-3" />}
+                {rewriting ? <Loader2 className="w-3 h-3 animate-spin" /> : <Wand2 className="w-3 h-3" />}
                 {tone}
               </button>
             ))}
@@ -664,6 +664,113 @@ export function StudioPropertiesPanel({
             />
           </label>
 
+          {/* Fit & Crop Controls */}
+          <div className="space-y-2 p-2.5 rounded-xl bg-white/[0.04] border border-white/10">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-semibold text-gray-300">Fit &amp; Crop</span>
+              <button
+                type="button"
+                onClick={() => onUpdate({ cropZoom: 1, cropX: 0, cropY: 0 }, true)}
+                className="text-[10px] text-red-300 hover:underline inline-flex items-center gap-1"
+              >
+                <RotateCcw className="w-2.5 h-2.5" /> Reset Crop
+              </button>
+            </div>
+            <div className="grid grid-cols-3 gap-1.5">
+              {(
+                [
+                  { id: 'contain', label: 'Contain' },
+                  { id: 'cover', label: 'Cover' },
+                  { id: 'fill', label: 'Fill' },
+                ] as const
+              ).map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => onUpdate({ fit: m.id }, true)}
+                  className={`h-8 rounded-lg text-[11px] font-semibold ${
+                    (layer.fit || 'cover') === m.id
+                      ? 'bg-[#DC2626] text-white'
+                      : 'bg-white/8 hover:bg-white/15 text-gray-200'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                const nw = layer.naturalWidth || layer.width;
+                const nh = layer.naturalHeight || layer.height;
+                const scale = Math.min(canvasW / Math.max(1, nw), canvasH / Math.max(1, nh));
+                const w = Math.max(40, Math.round(nw * scale));
+                const h = Math.max(40, Math.round(nh * scale));
+                onUpdate(
+                  {
+                    width: w,
+                    height: h,
+                    x: Math.round((canvasW - w) / 2),
+                    y: Math.round((canvasH - h) / 2),
+                    fit: 'contain',
+                    cropZoom: 1,
+                    cropX: 0,
+                    cropY: 0,
+                  },
+                  true
+                );
+              }}
+              className="w-full h-8 rounded-lg bg-white/10 hover:bg-white/15 text-[11px] font-medium text-gray-100"
+            >
+              Fit Image to Canvas (Keep Ratio)
+            </button>
+            <label className="block space-y-1">
+              <div className="flex justify-between text-[10px] text-gray-400">
+                <span>Crop zoom</span>
+                <span className="font-mono">{Math.round((layer.cropZoom ?? 1) * 100)}%</span>
+              </div>
+              <input
+                type="range"
+                min={100}
+                max={300}
+                step={2}
+                value={Math.round((layer.cropZoom ?? 1) * 100)}
+                onChange={(e) => onUpdate({ cropZoom: Number(e.target.value) / 100 }, false)}
+                className="w-full accent-[#DC2626]"
+              />
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="block space-y-1">
+                <div className="flex justify-between text-[10px] text-gray-400">
+                  <span>Pan X</span>
+                  <span className="font-mono">{Math.round(layer.cropX ?? 0)}%</span>
+                </div>
+                <input
+                  type="range"
+                  min={-100}
+                  max={100}
+                  value={Math.round(layer.cropX ?? 0)}
+                  onChange={(e) => onUpdate({ cropX: Number(e.target.value) }, false)}
+                  className="w-full accent-[#DC2626]"
+                />
+              </label>
+              <label className="block space-y-1">
+                <div className="flex justify-between text-[10px] text-gray-400">
+                  <span>Pan Y</span>
+                  <span className="font-mono">{Math.round(layer.cropY ?? 0)}%</span>
+                </div>
+                <input
+                  type="range"
+                  min={-100}
+                  max={100}
+                  value={Math.round(layer.cropY ?? 0)}
+                  onChange={(e) => onUpdate({ cropY: Number(e.target.value) }, false)}
+                  className="w-full accent-[#DC2626]"
+                />
+              </label>
+            </div>
+          </div>
+
           {/* Flip */}
           <div className="grid grid-cols-2 gap-2">
             <button
@@ -732,9 +839,9 @@ export function StudioPropertiesPanel({
           </div>
 
           {/* Fine Sliders */}
-          {(['brightness', 'contrast', 'saturation', 'blur'] as const).map((k) => {
+          {(['brightness', 'contrast', 'saturation', 'blur', 'grayscale', 'sepia'] as const).map((k) => {
             const filters = layer.filters || STUDIO_DEFAULT_FILTERS;
-            const max = k === 'blur' ? 20 : 200;
+            const max = k === 'blur' ? 20 : k === 'grayscale' || k === 'sepia' ? 100 : 200;
             return (
               <label key={k} className="block space-y-1">
                 <div className="flex justify-between text-[11px] capitalize">
@@ -902,6 +1009,36 @@ export function StudioPropertiesPanel({
               />
               <span className="font-mono text-[10px] w-8 text-right">{shadow.blur}px</span>
             </div>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="space-y-1">
+                <div className="flex justify-between text-[10px] text-gray-400">
+                  <span>Offset X</span>
+                  <span className="font-mono">{shadow.offsetX}px</span>
+                </div>
+                <input
+                  type="range"
+                  min={-40}
+                  max={40}
+                  value={shadow.offsetX}
+                  onChange={(e) => onUpdate({ shadow: { ...shadow, offsetX: Number(e.target.value) } }, false)}
+                  className="w-full accent-[#DC2626]"
+                />
+              </label>
+              <label className="space-y-1">
+                <div className="flex justify-between text-[10px] text-gray-400">
+                  <span>Offset Y</span>
+                  <span className="font-mono">{shadow.offsetY}px</span>
+                </div>
+                <input
+                  type="range"
+                  min={-40}
+                  max={40}
+                  value={shadow.offsetY}
+                  onChange={(e) => onUpdate({ shadow: { ...shadow, offsetY: Number(e.target.value) } }, false)}
+                  className="w-full accent-[#DC2626]"
+                />
+              </label>
+            </div>
           </div>
         )}
       </div>
@@ -912,7 +1049,7 @@ export function StudioPropertiesPanel({
         className="w-full h-9 rounded-lg bg-red-500/15 hover:bg-red-500/25 border border-red-400/30 text-red-300 font-semibold flex items-center justify-center gap-1.5"
       >
         <Trash2 className="w-3.5 h-3.5" />
-        Delete Layer
+        {layer.type === 'image' ? 'Remove Image' : 'Delete Layer'}
       </button>
     </div>
   );

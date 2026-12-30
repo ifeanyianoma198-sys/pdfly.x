@@ -221,6 +221,7 @@ export function StudioCanvasStage({
     origW: number;
     origH: number;
     origRot: number;
+    lockAspect: boolean;
     centerClientX: number;
     centerClientY: number;
     startAngle: number;
@@ -302,6 +303,8 @@ export function StudioCanvasStage({
       let nh = d.origH;
       const minSize = 24;
 
+      const isCorner =
+        d.mode === 'nw' || d.mode === 'ne' || d.mode === 'sw' || d.mode === 'se';
       if (d.mode.includes('e')) nw = Math.max(minSize, d.origW + dx);
       if (d.mode.includes('s')) nh = Math.max(minSize, d.origH + dy);
       if (d.mode.includes('w')) {
@@ -313,6 +316,18 @@ export function StudioCanvasStage({
         const nextH = Math.max(minSize, d.origH - dy);
         ny = d.origY + (d.origH - nextH);
         nh = nextH;
+      }
+      if (d.lockAspect && isCorner && d.origW > 0 && d.origH > 0) {
+        const ratio = d.origW / d.origH;
+        const scaleFromW = nw / d.origW;
+        const scaleFromH = nh / d.origH;
+        if (Math.abs(scaleFromW - 1) >= Math.abs(scaleFromH - 1)) {
+          nh = Math.max(minSize, Math.round(nw / ratio));
+        } else {
+          nw = Math.max(minSize, Math.round(nh * ratio));
+        }
+        if (d.mode.includes('w')) nx = d.origX + (d.origW - nw);
+        if (d.mode.includes('n')) ny = d.origY + (d.origH - nh);
       }
       onUpdateLayer(
         d.id,
@@ -361,6 +376,7 @@ export function StudioCanvasStage({
       origW: layer.width,
       origH: layer.height,
       origRot: layer.rotation || 0,
+      lockAspect: layer.type === 'image',
       centerClientX,
       centerClientY,
       startAngle: rotated90
@@ -599,10 +615,16 @@ export function StudioCanvasStage({
                       src={layer.src}
                       alt={layer.name}
                       draggable={false}
-                      className="w-full h-full object-cover"
+                      className={`w-full h-full ${
+                        layer.fit === 'contain'
+                          ? 'object-contain'
+                          : layer.fit === 'fill'
+                            ? 'object-fill'
+                            : 'object-cover'
+                      }`}
                       style={{
                         filter: filterCss,
-                        transform: `scale(${layer.flipX ? -1 : 1}, ${layer.flipY ? -1 : 1})`,
+                        transform: `translate(${layer.cropX || 0}%, ${layer.cropY || 0}%) scale(${(layer.cropZoom ?? 1) * (layer.flipX ? -1 : 1)}, ${(layer.cropZoom ?? 1) * (layer.flipY ? -1 : 1)})`,
                       }}
                     />
                   </div>

@@ -96,6 +96,12 @@ export interface StudioLayer {
 
   // Image properties
   src?: string;
+  fit?: 'contain' | 'cover' | 'fill';
+  cropZoom?: number; // 1..3 (default 1)
+  cropX?: number; // -100..100 (% shift)
+  cropY?: number; // -100..100 (% shift)
+  naturalWidth?: number;
+  naturalHeight?: number;
   flipX?: boolean;
   flipY?: boolean;
   mask?: StudioMaskShape;

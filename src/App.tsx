@@ -1078,7 +1078,7 @@ export default function App() {
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
-        className="min-h-dvh w-full max-w-full overflow-x-hidden flex bg-[#F5F7FA] dark:bg-[#0F1115] text-[#111827] dark:text-[#F1F5F9]"
+        className="min-h-dvh w-full max-w-full overflow-x-clip flex bg-[#F5F7FA] dark:bg-[#0F1115] text-[#111827] dark:text-[#F1F5F9]"
       >
         {/* Global document & folder importers (no accept filter on main picker so Android/iOS never grey out PDFs or photos) */}
         <input
@@ -1100,7 +1100,7 @@ export default function App() {
         />
 
         {/* Desktop Sidebar */}
-        <aside className="hidden lg:flex flex-col w-60 shrink-0 bg-white dark:bg-[#10141D] border-r border-[#E4E7EC] dark:border-[#1E2534] sticky top-0 h-screen no-print">
+        <aside className="hidden lg:flex flex-col w-60 shrink-0 bg-white dark:bg-[#10141D] border-r border-[#E4E7EC] dark:border-[#1E2534] lg:fixed lg:inset-y-0 lg:left-0 lg:z-30 h-dvh overflow-hidden no-print">
           <div className="px-5 h-16 flex items-center justify-between border-b border-[#E4E7EC] dark:border-[#1E2534]">
             <PdfLogo />
           </div>
@@ -1121,7 +1121,7 @@ export default function App() {
             </button>
           </div>
 
-          <nav className="flex-1 p-3 space-y-1">
+          <nav className="flex-1 min-h-0 overflow-y-auto p-3 space-y-1">
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
               const active = section === item.id;
@@ -1227,7 +1227,7 @@ export default function App() {
         </aside>
 
         {/* Main Viewport */}
-        <div className="flex-1 flex flex-col min-w-0">
+        <div className="flex-1 flex flex-col min-w-0 lg:pl-60">
           {/* Compact Mobile Header (52px) */}
           <header className="lg:hidden sticky top-0 z-30 flex items-center justify-between px-4 h-[52px] bg-white/90 dark:bg-[#10141D]/90 backdrop-blur-md border-b border-[#E4E7EC] dark:border-[#1E2534] no-print">
             <PdfLogo size="sm" />

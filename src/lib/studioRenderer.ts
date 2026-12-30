@@ -248,6 +248,8 @@ export async function renderPageToCanvas(
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas context unavailable.');
   ctx.scale(scale, scale);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
 
   // Background
   if (!options?.transparentBg && page.background.type !== 'transparent') {
@@ -333,23 +335,66 @@ export async function renderPageToCanvas(
     } else if (layer.type === 'image' && layer.src) {
       try {
         const img = await loadImage(layer.src);
+        // Draw drop shadow behind mask before clipping so shadows are never clipped off
+        if (layer.shadow?.enabled) {
+          ctx.save();
+          ctx.shadowColor = layer.shadow.color;
+          ctx.shadowBlur = layer.shadow.blur;
+          ctx.shadowOffsetX = layer.shadow.offsetX;
+          ctx.shadowOffsetY = layer.shadow.offsetY;
+          ctx.scale(layer.flipX ? -1 : 1, layer.flipY ? -1 : 1);
+          buildMaskPath(ctx, layer.mask || 'none', layer.width, layer.height, layer.borderRadius || 0);
+          ctx.fillStyle = 'rgba(0,0,0,1)';
+          ctx.fill();
+          ctx.restore();
+        }
+
         ctx.save();
-        ctx.scale(layer.flipX ? -1 : 1, layer.flipY ? -1 : 1);
+        ctx.shadowColor = 'transparent';
+        ctx.shadowBlur = 0;
+        ctx.shadowOffsetX = 0;
+        ctx.shadowOffsetY = 0;
         buildMaskPath(ctx, layer.mask || 'none', layer.width, layer.height, layer.borderRadius || 0);
         ctx.clip();
+
+        // Apply crop pan, zoom, and flip inside the clipped frame (matching live CSS preview)
+        const cropZoom = Math.max(1, Math.min(3, layer.cropZoom ?? 1));
+        const cropShiftX = ((layer.cropX ?? 0) / 100) * layer.width;
+        const cropShiftY = ((layer.cropY ?? 0) / 100) * layer.height;
+        ctx.translate(cropShiftX, cropShiftY);
+        ctx.scale(cropZoom * (layer.flipX ? -1 : 1), cropZoom * (layer.flipY ? -1 : 1));
+
         const f = layer.filters || STUDIO_DEFAULT_FILTERS;
         ctx.filter = `brightness(${f.brightness}%) contrast(${f.contrast}%) saturate(${f.saturation}%) blur(${f.blur}px) grayscale(${f.grayscale}%) sepia(${f.sepia}%)`;
+        const fitMode = layer.fit || 'cover';
         const ir = img.width / Math.max(1, img.height);
         const br = layer.width / Math.max(1, layer.height);
         let dw = layer.width;
         let dh = layer.height;
-        if (ir > br) dw = layer.height * ir;
-        else dh = layer.width / ir;
+        if (fitMode === 'contain') {
+          if (ir > br) {
+            dw = layer.width;
+            dh = layer.width / ir;
+          } else {
+            dh = layer.height;
+            dw = layer.height * ir;
+          }
+        } else if (fitMode === 'cover') {
+          if (ir > br) {
+            dw = layer.height * ir;
+            dh = layer.height;
+          } else {
+            dw = layer.width;
+            dh = layer.width / ir;
+          }
+        }
+        // 'fill' stretches to fill layer.width x layer.height
         ctx.drawImage(img, -dw / 2, -dh / 2, dw, dh);
         ctx.restore();
 
         if (layer.borderWidth && layer.borderWidth > 0 && layer.borderColor) {
           ctx.shadowBlur = 0;
+          ctx.shadowColor = 'transparent';
           buildMaskPath(ctx, layer.mask || 'none', layer.width, layer.height, layer.borderRadius || 0);
           ctx.strokeStyle = layer.borderColor;
           ctx.lineWidth = layer.borderWidth;

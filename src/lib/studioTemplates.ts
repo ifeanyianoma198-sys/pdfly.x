@@ -861,9 +861,23 @@ export function getAllCatalogTemplates() {
   return STUDIO_TEMPLATES;
 }
 
-export function createDefaultImageLayer(src: string, canvasW: number, canvasH: number, name = 'Image'): StudioLayer {
-  const w = Math.round(canvasW * 0.56);
-  const h = Math.round(canvasH * 0.42);
+export function createDefaultImageLayer(
+  src: string,
+  canvasW: number,
+  canvasH: number,
+  name = 'Image',
+  naturalW?: number,
+  naturalH?: number
+): StudioLayer {
+  const maxW = canvasW * 0.72;
+  const maxH = canvasH * 0.62;
+  let w = Math.round(canvasW * 0.56);
+  let h = Math.round(canvasH * 0.42);
+  if (naturalW && naturalH && naturalW > 0 && naturalH > 0) {
+    const scale = Math.min(maxW / naturalW, maxH / naturalH, 1.5);
+    w = Math.max(80, Math.round(naturalW * scale));
+    h = Math.max(80, Math.round(naturalH * scale));
+  }
   return {
     id: makeId('img'),
     name,
@@ -877,6 +891,12 @@ export function createDefaultImageLayer(src: string, canvasW: number, canvasH: n
     visible: true,
     locked: false,
     src,
+    fit: 'contain',
+    cropZoom: 1,
+    cropX: 0,
+    cropY: 0,
+    naturalWidth: naturalW,
+    naturalHeight: naturalH,
     flipX: false,
     flipY: false,
     mask: 'none',

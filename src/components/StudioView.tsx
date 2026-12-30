@@ -33,13 +33,14 @@ import {
   Share2,
   Shapes,
   Sliders,
+  SlidersHorizontal,
   Smartphone,
-  Sparkles,
   Trash2,
   Type,
   Undo2,
   Unlock,
   Upload,
+  Wand2,
   X,
   ZoomIn,
   ZoomOut,
@@ -398,7 +399,14 @@ export function StudioView({
   const [mobileSheetClosing, setMobileSheetClosing] = useState(false);
   const [mobileSheetExpanded, setMobileSheetExpanded] = useState(false);
   const [sheetDragY, setSheetDragY] = useState(0);
-  const sheetDragStartRef = useRef<{ y: number; active: boolean }>({ y: 0, active: false });
+  const [isSheetDragging, setIsSheetDragging] = useState(false);
+  const sheetDragStartRef = useRef<{
+    y: number;
+    lastY: number;
+    lastTime: number;
+    vy: number;
+    active: boolean;
+  }>({ y: 0, lastY: 0, lastTime: 0, vy: 0, active: false });
   const railDragRef = useRef<{ active: boolean; startX: number; startY: number; startScroll: number; moved: boolean }>({
     active: false,
     startX: 0,
@@ -826,10 +834,28 @@ export function StudioView({
       r.readAsDataURL(file);
     });
 
+  const measureImage = (src: string) =>
+    new Promise<{ width: number; height: number }>((resolve) => {
+      const img = new Image();
+      img.onload = () => resolve({ width: img.naturalWidth || img.width || 0, height: img.naturalHeight || img.height || 0 });
+      img.onerror = () => resolve({ width: 0, height: 0 });
+      img.src = src;
+    });
+
   const handleUploadImageLayer = async (file: File) => {
     try {
       const src = await readFileAsDataUrl(file);
-      addLayer(createDefaultImageLayer(src, project.width, project.height, file.name.replace(/\.[^.]+$/, '')));
+      const dims = await measureImage(src);
+      addLayer(
+        createDefaultImageLayer(
+          src,
+          project.width,
+          project.height,
+          file.name.replace(/\.[^.]+$/, ''),
+          dims.width || undefined,
+          dims.height || undefined
+        )
+      );
       onNotify('success', 'Image added as editable layer.');
     } catch {
       onNotify('error', 'Could not load that image.');
@@ -840,7 +866,29 @@ export function StudioView({
     if (!selectedId) return;
     try {
       const src = await readFileAsDataUrl(file);
-      updateLayer(selectedId, { src }, true);
+      const dims = await measureImage(src);
+      const current = activePage.layers.find((l) => l.id === selectedId);
+      const patch: Partial<StudioLayer> = {
+        src,
+        naturalWidth: dims.width || undefined,
+        naturalHeight: dims.height || undefined,
+        cropZoom: 1,
+        cropX: 0,
+        cropY: 0,
+        fit: current?.fit || 'contain',
+      };
+      if (current && dims.width > 0 && dims.height > 0) {
+        const boxMaxW = Math.min(project.width * 0.85, Math.max(current.width, project.width * 0.52));
+        const boxMaxH = Math.min(project.height * 0.85, Math.max(current.height, project.height * 0.45));
+        const s = Math.min(boxMaxW / dims.width, boxMaxH / dims.height);
+        const nw = Math.max(60, Math.round(dims.width * s));
+        const nh = Math.max(60, Math.round(dims.height * s));
+        patch.width = nw;
+        patch.height = nh;
+        patch.x = Math.round(current.x + (current.width - nw) / 2);
+        patch.y = Math.round(current.y + (current.height - nh) / 2);
+      }
+      updateLayer(selectedId, patch, true);
       onNotify('success', 'Image replaced.');
     } catch {
       onNotify('error', 'Could not replace image.');
@@ -1283,28 +1331,50 @@ export function StudioView({
   const handleSheetHandleDown = (e: React.PointerEvent) => {
     e.stopPropagation();
     (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
-    sheetDragStartRef.current = { y: e.clientY, active: true };
+    const now = performance.now();
+    setIsSheetDragging(true);
+    sheetDragStartRef.current = { y: e.clientY, lastY: e.clientY, lastTime: now, vy: 0, active: true };
   };
 
   const handleSheetHandleMove = (e: React.PointerEvent) => {
-    if (!sheetDragStartRef.current.active) return;
-    const dy = e.clientY - sheetDragStartRef.current.y;
-    setSheetDragY(dy);
+    const s = sheetDragStartRef.current;
+    if (!s.active) return;
+    const now = performance.now();
+    const dt = Math.max(8, now - s.lastTime);
+    const instVy = (e.clientY - s.lastY) / dt; // px/ms (+ down, - up)
+    s.vy = s.vy * 0.4 + instVy * 0.6;
+    s.lastY = e.clientY;
+    s.lastTime = now;
+    const dy = e.clientY - s.y;
+    // Allow smooth pull down, gentle rubber-bandresistance when pulling up past expanded
+    const clamped = dy < 0 ? (mobileSheetExpanded ? Math.max(-28, dy * 0.25) : Math.max(-240, dy)) : dy;
+    setSheetDragY(clamped);
   };
 
   const handleSheetHandleUp = () => {
-    if (!sheetDragStartRef.current.active) return;
-    sheetDragStartRef.current.active = false;
-    if (sheetDragY > 72) {
+    const s = sheetDragStartRef.current;
+    if (!s.active) return;
+    s.active = false;
+    setIsSheetDragging(false);
+    const dy = sheetDragY;
+    const vy = s.vy;
+    setSheetDragY(0);
+
+    // Velocity-aware TikTok-style snap physics
+    if (vy > 0.45 && (!mobileSheetExpanded || dy > 60)) {
       closeMobileSheet();
-    } else if (sheetDragY < -55) {
-      setMobileSheetExpanded(true);
-      setSheetDragY(0);
-    } else if (mobileSheetExpanded && sheetDragY > 28) {
+    } else if (vy > 0.45 && mobileSheetExpanded) {
       setMobileSheetExpanded(false);
-      setSheetDragY(0);
-    } else {
-      setSheetDragY(0);
+    } else if (vy < -0.45) {
+      setMobileSheetExpanded(true);
+    } else if (dy > 95) {
+      if (mobileSheetExpanded && dy < 200) {
+        setMobileSheetExpanded(false);
+      } else {
+        closeMobileSheet();
+      }
+    } else if (dy < -65) {
+      setMobileSheetExpanded(true);
     }
   };
 
@@ -1315,7 +1385,7 @@ export function StudioView({
     { id: 'media', label: ui.media, icon: ImageIcon },
     { id: 'background', label: ext.studioBackground, icon: Palette },
     { id: 'layers', label: ext.studioLayers, icon: Layers },
-    { id: 'ai', label: ext.studioAiDesignTitle, icon: Sparkles },
+    { id: 'ai', label: ext.studioAiDesignTitle, icon: Wand2 },
     { id: 'projects', label: ui.projects, icon: FolderOpen },
   ];
 
@@ -1539,6 +1609,92 @@ export function StudioView({
                 {s.label}
               </button>
             ))}
+          </div>
+
+          <div className="space-y-2 pt-2 border-t border-white/10">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-gray-400">
+              Stickers &amp; Badges
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              {[
+                { label: 'NEW', bg: '#DC2626', color: '#FFFFFF' },
+                { label: 'LIMITED', bg: '#111827', color: '#FDE047' },
+                { label: 'SALE 50%', bg: '#EA580C', color: '#FFFFFF' },
+                { label: 'OFFICIAL', bg: '#1D4ED8', color: '#FFFFFF' },
+                { label: 'VIP ACCESS', bg: '#7C3AED', color: '#FFFFFF' },
+                { label: 'FREE ENTRY', bg: '#059669', color: '#FFFFFF' },
+              ].map((b) => (
+                <button
+                  key={b.label}
+                  type="button"
+                  onClick={() => {
+                    const base = createDefaultTextLayer('badge', project.width, project.height, b.label);
+                    addLayer({
+                      ...base,
+                      name: `${b.label} Badge`,
+                      textStyle: base.textStyle
+                        ? { ...base.textStyle, bgColor: b.bg, color: b.color }
+                        : base.textStyle,
+                    });
+                    setMobileSheetOpen(false);
+                  }}
+                  className="h-9 rounded-full text-[10px] font-extrabold tracking-wider border border-white/15 active:scale-95 transition-transform"
+                  style={{ backgroundColor: b.bg, color: b.color }}
+                >
+                  {b.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-2 pt-2 border-t border-white/10">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-gray-400">
+              Icons &amp; Stamps
+            </div>
+            <div className="grid grid-cols-5 gap-1.5">
+              {['🔥', '⭐', '🎉', '🏆', '💯', '🚀', '🎓', '📅', '📍', '✅', '❤️', '🎵', '📸', '⚡', '👑'].map((glyph) => (
+                <button
+                  key={glyph}
+                  type="button"
+                  onClick={() => {
+                    const size = Math.round(Math.min(project.width, project.height) * 0.16);
+                    addLayer({
+                      id: makeId('stk'),
+                      name: `Sticker ${glyph}`,
+                      type: 'text',
+                      x: Math.round((project.width - size) / 2),
+                      y: Math.round((project.height - size) / 2),
+                      width: size,
+                      height: size,
+                      rotation: 0,
+                      opacity: 1,
+                      visible: true,
+                      locked: false,
+                      text: glyph,
+                      textStyle: {
+                        fontFamily: '"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif',
+                        fontSize: Math.round(size * 0.72),
+                        fontWeight: 400,
+                        italic: false,
+                        underline: false,
+                        color: '#FFFFFF',
+                        align: 'center',
+                        letterSpacing: 0,
+                        lineHeight: 1,
+                        bgColor: 'transparent',
+                        bgPadding: 0,
+                        bgRadius: 0,
+                      },
+                    });
+                    setMobileSheetOpen(false);
+                  }}
+                  className="aspect-square rounded-xl bg-white/8 hover:bg-white/15 border border-white/10 flex items-center justify-center text-xl active:scale-90 transition-transform"
+                  title={`Add ${glyph} sticker`}
+                >
+                  {glyph}
+                </button>
+              ))}
+            </div>
           </div>
 
           <div className="space-y-2 pt-2 border-t border-white/10">
@@ -1911,7 +2067,7 @@ export function StudioView({
         <div className="space-y-3">
           <div className="flex items-center justify-between">
             <div className="text-[11px] font-semibold uppercase tracking-wider text-gray-300 flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5 text-[#EF4444]" />
+              <Wand2 className="w-3.5 h-3.5 text-[#EF4444]" />
               {ext.studioAiDesignTitle}
             </div>
             <div className="flex items-center gap-1">
@@ -1968,7 +2124,7 @@ export function StudioView({
               onClick={() => runAiDesignTurn(undefined, 'create')}
               className="h-10 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs font-semibold flex items-center justify-center gap-1.5 disabled:opacity-50"
             >
-              {aiBusy === 'poster' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+              {aiBusy === 'poster' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Wand2 className="w-4 h-4" />}
               {ext.studioGeneratePoster}
             </button>
             <button
@@ -2556,7 +2712,7 @@ export function StudioView({
                     title={ui.filters}
                     className="lg:hidden w-[46px] sm:w-14 py-1.5 rounded-xl flex flex-col items-center gap-0.5 text-gray-300 hover:text-white hover:bg-white/5 transition-colors"
                   >
-                    <Sparkles className="w-4 h-4" />
+                    <SlidersHorizontal className="w-4 h-4" />
                     <span className="text-[8.5px] font-medium leading-tight truncate max-w-full px-0.5">{ui.filters}</span>
                   </button>
                 </>
@@ -2688,12 +2844,15 @@ export function StudioView({
               } else if (file.type.startsWith('image/')) {
                 try {
                   const src = await readFileAsDataUrl(file);
+                  const dims = await measureImage(src);
                   addLayer(
                     createDefaultImageLayer(
                       src,
                       project.width,
                       project.height,
-                      file.name.replace(/\.[^.]+$/, '')
+                      file.name.replace(/\.[^.]+$/, ''),
+                      dims.width || undefined,
+                      dims.height || undefined
                     )
                   );
                   onNotify('success', `Added "${file.name}" to poster.`);
@@ -2920,7 +3079,7 @@ export function StudioView({
                   onClick={() => openStyleSection('filters')}
                   className="flex flex-col items-center justify-center min-w-[56px] h-11 rounded-xl hover:bg-white/10 text-gray-200 gap-0.5 shrink-0"
                 >
-                  <Sparkles className="w-4 h-4" />
+                  <SlidersHorizontal className="w-4 h-4" />
                   <span className="text-[10px]">{ui.filters}</span>
                 </button>
               </>
@@ -2992,62 +3151,78 @@ export function StudioView({
         )}
       </nav>
 
-      {/* Mobile Draggable Slide-Up / Slide-Down Bottom Sheet (Phone mode only) */}
+      {/* Mobile TikTok-style Draggable Bottom Sheet (Phone mode only; canvas never moves) */}
       {!pcHorizontal && mobileSheetOpen && drawerTab && (
         <>
           <div
             onClick={closeMobileSheet}
             aria-hidden="true"
-            className="lg:hidden fixed inset-0 bottom-[62px] z-30 bg-black/30 backdrop-blur-[1px]"
+            style={{
+              opacity: mobileSheetClosing
+                ? 0
+                : Math.max(0.08, Math.min(1, 1 - Math.max(0, sheetDragY) / 360)),
+              transition: isSheetDragging ? 'none' : 'opacity 220ms ease',
+            }}
+            className="lg:hidden fixed inset-0 bottom-[62px] z-30 bg-black/45 backdrop-blur-[1.5px]"
           />
           <div
             style={{
-              height: mobileSheetExpanded ? '78dvh' : '54dvh',
-              transform: sheetDragY !== 0 ? `translate3d(0, ${Math.max(-40, sheetDragY)}px, 0)` : undefined,
-              transition: sheetDragStartRef.current.active ? 'none' : 'height 220ms cubic-bezier(0.22,1,0.36,1), transform 220ms cubic-bezier(0.22,1,0.36,1)',
+              height: mobileSheetExpanded ? '84dvh' : '52dvh',
+              transform:
+                sheetDragY !== 0
+                  ? `translate3d(0, ${sheetDragY > 0 ? sheetDragY : Math.max(-220, sheetDragY * 0.55)}px, 0)`
+                  : undefined,
+              transition: isSheetDragging
+                ? 'none'
+                : 'height 280ms cubic-bezier(0.22,1,0.36,1), transform 280ms cubic-bezier(0.22,1,0.36,1)',
             }}
-            className={`lg:hidden fixed inset-x-0 bottom-[62px] z-40 flex flex-col rounded-t-3xl bg-[#151A24] border-t border-white/15 shadow-[0_-18px_50px_rgba(0,0,0,0.68)] ${
-              mobileSheetClosing ? 'pdfly-sheet-exit' : sheetDragY === 0 ? 'pdfly-sheet-enter' : ''
+            className={`lg:hidden fixed inset-x-0 bottom-[62px] z-40 flex flex-col rounded-t-[26px] bg-[#151A24] border-t border-white/15 shadow-[0_-20px_56px_rgba(0,0,0,0.72)] will-change-transform ${
+              mobileSheetClosing ? 'pdfly-sheet-exit' : !isSheetDragging && sheetDragY === 0 ? 'pdfly-sheet-enter' : ''
             }`}
           >
-            {/* Interactive Slide-Down / Expand Drag Handle */}
+            {/* Unified TikTok-style Drag Zone: Pill Handle + Header Bar */}
             <div
               onPointerDown={handleSheetHandleDown}
               onPointerMove={handleSheetHandleMove}
               onPointerUp={handleSheetHandleUp}
               onPointerCancel={handleSheetHandleUp}
-              className="pt-2.5 pb-1 flex flex-col items-center justify-center cursor-grab active:cursor-grabbing select-none touch-none shrink-0"
-              aria-label="Drag down to slide sheet down, or up to expand"
+              className="select-none touch-none cursor-grab active:cursor-grabbing shrink-0 rounded-t-[26px]"
+              aria-label="Drag up to expand or down to minimize editing tools"
             >
-              <div className="w-12 h-1.5 rounded-full bg-white/30" />
-            </div>
+              <div className="pt-2.5 pb-1.5 flex items-center justify-center">
+                <div className={`w-11 h-1.5 rounded-full transition-colors ${isSheetDragging ? 'bg-white/60' : 'bg-white/30'}`} />
+              </div>
 
-            <div className="h-10 px-4 border-b border-white/10 flex items-center justify-between shrink-0">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="text-xs font-bold uppercase tracking-wider text-gray-200 truncate">
-                  {drawerTab === 'style' && selectedLayer ? `${selectedLayer.type} Style` : drawerTab}
-                </span>
+              <div className="h-10 px-4 border-b border-white/10 flex items-center justify-between">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="text-xs font-bold uppercase tracking-wider text-gray-100 truncate">
+                    {drawerTab === 'style' && selectedLayer
+                      ? `${selectedLayer.type} Style`
+                      : RAIL_ITEMS.find((r) => r.id === drawerTab)?.label || drawerTab}
+                  </span>
+                  <button
+                    type="button"
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={() => setMobileSheetExpanded((v) => !v)}
+                    className="px-2.5 h-6 rounded-full bg-white/10 hover:bg-white/15 text-[10px] font-semibold text-gray-200 active:scale-95"
+                  >
+                    {mobileSheetExpanded ? 'Minimize' : 'Expand'}
+                  </button>
+                </div>
                 <button
                   type="button"
-                  onClick={() => setMobileSheetExpanded((v) => !v)}
-                  className="px-2 h-6 rounded-full bg-white/8 hover:bg-white/15 text-[10px] font-medium text-gray-300"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={closeMobileSheet}
+                  aria-label="Close editing panel"
+                  title="Close"
+                  className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-gray-200 active:scale-95"
                 >
-                  {mobileSheetExpanded ? 'Compact' : 'Expand'}
+                  <X className="w-4 h-4" />
                 </button>
               </div>
-              <button
-                type="button"
-                onClick={closeMobileSheet}
-                aria-label="Slide down panel"
-                title="Slide down"
-                className="inline-flex items-center gap-1 px-2.5 h-8 rounded-full bg-white/8 hover:bg-white/15 text-[11px] font-semibold text-gray-200 active:scale-95"
-              >
-                <ChevronDown className="w-4 h-4" />
-                <span>Hide</span>
-              </button>
             </div>
             <ScrollDownPanel
-              className="p-4"
+              className="p-4 pb-8"
               scrollKey={`${drawerTab}_${selectedLayer?.id || ''}_${templateFilter}_${mobileSheetExpanded}`}
               rotated90={forceLandscapeRotate}
               onPullDownClose={closeMobileSheet}
