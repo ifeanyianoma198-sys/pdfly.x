@@ -34,7 +34,6 @@ import {
   PanelLeft,
   ShieldOff,
   Lock,
-  RotateCw,
 } from 'lucide-react';
 import type { PdfAnnotationItem, PdfDocumentRecord } from '../types/pdf';
 import {
@@ -47,7 +46,7 @@ import {
   printPdfBytes,
   type PdfSearchMatch,
 } from '../lib/pdfEngine';
-import { applyAnnotationsToPdf, normalizeImageFileToDataUrl, rotatePdfPages } from '../lib/pdfTools';
+import { applyAnnotationsToPdf, normalizeImageFileToDataUrl } from '../lib/pdfTools';
 import { buildReconstructedDocumentFromAi } from '../lib/documentReconstructor';
 import type { ReconstructedDocument } from '../types/reconstruct';
 import { SignatureModal } from './SignatureModal';
@@ -80,7 +79,6 @@ interface PdfPageCanvasProps {
   pdfDoc: pdfjsLib.PDFDocumentProxy;
   pageNumber: number;
   scale: number;
-  viewRotation?: number;
   darkReading: boolean;
   activeTool: EditorTool;
   activeColor: string;
@@ -96,7 +94,6 @@ function PdfPageCanvas({
   pdfDoc,
   pageNumber,
   scale,
-  viewRotation = 0,
   darkReading,
   activeTool,
   activeColor,
@@ -144,7 +141,7 @@ function PdfPageCanvas({
 
     (async () => {
       try {
-        const dims = await renderPageToCanvas(pdfDoc, pageNumber, canvas, scale, viewRotation);
+        const dims = await renderPageToCanvas(pdfDoc, pageNumber, canvas, scale);
         if (cancelled) return;
         setSize(dims);
 
@@ -152,7 +149,7 @@ function PdfPageCanvas({
         if (tlDiv) {
           tlDiv.innerHTML = '';
           const page = await pdfDoc.getPage(pageNumber);
-          const vp = page.getViewport({ scale, rotation: viewRotation });
+          const vp = page.getViewport({ scale });
           const textContent = await page.getTextContent();
           if (cancelled) return;
           const items = textContent.items;
@@ -192,7 +189,7 @@ function PdfPageCanvas({
     return () => {
       cancelled = true;
     };
-  }, [pdfDoc, pageNumber, scale, viewRotation]);
+  }, [pdfDoc, pageNumber, scale]);
 
   const normPos = (e: React.PointerEvent<HTMLDivElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -591,7 +588,6 @@ export function PdfReaderView({
   const [passwordInput, setPasswordInput] = useState('');
   const [loadError, setLoadError] = useState('');
   const [thumbs, setThumbs] = useState<Record<number, string>>({});
-  const [pageViewRotations, setPageViewRotations] = useState<Record<number, number>>({});
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const progressTimerRef = useRef<number | null>(null);
@@ -893,26 +889,6 @@ export function PdfReaderView({
   };
 
   const isBookmarked = (documentRecord.bookmarks || []).includes(currentPage);
-
-  const handleRotateCurrentPage = async (degreesToRotate = 180) => {
-    try {
-      setSaving(true);
-      const rotated = await rotatePdfPages(currentBytes, degreesToRotate, [currentPage - 1]);
-      setCurrentBytes(rotated);
-      await onSaveBytes(rotated, pageCount);
-      await loadDoc(rotated);
-      setPageViewRotations((prev) => {
-        const next = { ...prev };
-        delete next[currentPage];
-        return next;
-      });
-      onNotify('success', `Rotated page ${currentPage} by ${degreesToRotate}°.`);
-    } catch (err) {
-      onNotify('error', err instanceof Error ? err.message : 'Could not rotate the PDF page.');
-    } finally {
-      setSaving(false);
-    }
-  };
 
   return (
     <div
@@ -1424,7 +1400,6 @@ export function PdfReaderView({
                 pdfDoc={pdfDoc}
                 pageNumber={num}
                 scale={scale}
-                viewRotation={pageViewRotations[num] || 0}
                 darkReading={darkReading}
                 activeTool={activeTool}
                 activeColor={activeColor}
@@ -1467,15 +1442,6 @@ export function PdfReaderView({
           </button>
         </div>
         <div className="flex items-center gap-1">
-          <button
-            onClick={() => handleRotateCurrentPage(180)}
-            disabled={saving || !pdfDoc}
-            aria-label="Rotate page 180 degrees"
-            title="Rotate page 180°"
-            className="w-8 h-8 flex items-center justify-center rounded-lg text-[#DC2626] disabled:opacity-50"
-          >
-            {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <RotateCw className="w-4 h-4" />}
-          </button>
           <button
             onClick={handleReconstructCurrentPage}
             disabled={!pdfDoc || reconstructing}
