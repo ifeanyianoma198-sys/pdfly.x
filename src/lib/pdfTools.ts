@@ -19,44 +19,18 @@ async function dataUrlToUint8(dataUrl: string): Promise<{ bytes: Uint8Array; isP
 
 async function rasterizeImageFileToJpeg(file: File): Promise<Uint8Array> {
   const url = URL.createObjectURL(file);
-  let bitmap: ImageBitmap | null = null;
   try {
-    let imageSource: CanvasImageSource;
-    let naturalWidth: number;
-    let naturalHeight: number;
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error(`Unable to load image ${file.name}`));
+      el.src = url;
+    });
 
-    if ('createImageBitmap' in window) {
-      try {
-        bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
-        imageSource = bitmap;
-        naturalWidth = bitmap.width;
-        naturalHeight = bitmap.height;
-      } catch {
-        const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-          const el = new Image();
-          el.onload = () => resolve(el);
-          el.onerror = () => reject(new Error(`Unable to load image ${file.name}`));
-          el.src = url;
-        });
-        imageSource = img;
-        naturalWidth = img.naturalWidth || img.width;
-        naturalHeight = img.naturalHeight || img.height;
-      }
-    } else {
-      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-        const el = new Image();
-        el.onload = () => resolve(el);
-        el.onerror = () => reject(new Error(`Unable to load image ${file.name}`));
-        el.src = url;
-      });
-      imageSource = img;
-      naturalWidth = img.naturalWidth || img.width;
-      naturalHeight = img.naturalHeight || img.height;
-    }
-
-    // Decode every uploaded format into an upright, rasterized JPEG. This
-    // applies EXIF orientation explicitly instead of trusting only the <img>
-    // preview path, and removes stretched/cropped page sizing.
+    // Modern browsers decode JPEG EXIF orientation before exposing naturalWidth
+    // and naturalHeight. This single decode path avoids conflicting rotations.
+    const naturalWidth = img.naturalWidth || img.width;
+    const naturalHeight = img.naturalHeight || img.height;
     const maxSide = 4096;
     const resizeScale = Math.min(1, maxSide / Math.max(naturalWidth, naturalHeight));
     const outputWidth = Math.max(1, Math.round(naturalWidth * resizeScale));
@@ -68,7 +42,7 @@ async function rasterizeImageFileToJpeg(file: File): Promise<Uint8Array> {
     if (!ctx) throw new Error('Canvas unavailable.');
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(imageSource, 0, 0, outputWidth, outputHeight);
+    ctx.drawImage(img, 0, 0, outputWidth, outputHeight);
     const blob = await new Promise<Blob>((resolve, reject) => {
       canvas.toBlob(
         (b) => (b ? resolve(b) : reject(new Error('Image conversion failed'))),
@@ -78,7 +52,6 @@ async function rasterizeImageFileToJpeg(file: File): Promise<Uint8Array> {
     });
     return new Uint8Array(await blob.arrayBuffer());
   } finally {
-    bitmap?.close();
     URL.revokeObjectURL(url);
   }
 }
@@ -643,9 +616,9 @@ export async function imagesToPdfBytes(files: File[]): Promise<Uint8Array> {
     const isLandscape = img.width > img.height * 1.12;
     const pageWidth = isLandscape ? 841.89 : 595.28;
     const pageHeight = isLandscape ? 595.28 : 841.89;
-    // Use nearly the full printable page so uploaded photos do not look small,
-    // but keep a tiny margin to avoid clipping on printers and viewers.
-    const margin = 8;
+    // Fill the page while preserving the full image with proportional contain.
+    // No image pixels are cropped.
+    const margin = 0;
     const availableWidth = pageWidth - margin * 2;
     const availableHeight = pageHeight - margin * 2;
     const scale = Math.min(
