@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import {
   imageDataUrlsToSearchablePdf,
+  normalizeImageFileToDataUrl,
   ocrPagesToCleanTextPdf,
   type OcrLineBox,
 } from '../lib/pdfTools';
@@ -534,15 +535,12 @@ export function ScanOcrView({ onSaveNewPdf, onOpenDocumentInReader, onNotify }: 
     }
     let added = 0;
     for (const file of images) {
-      const url = await new Promise<string>((resolve) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result || ''));
-        reader.onerror = () => resolve('');
-        reader.readAsDataURL(file);
-      });
-      if (url) {
-        await ingestImageUrl(url);
+      try {
+        const normalized = await normalizeImageFileToDataUrl(file, 4096, 'jpeg');
+        await ingestImageUrl(normalized.dataUrl);
         added++;
+      } catch (error) {
+        console.error('Could not normalize scanned image:', file.name, error);
       }
     }
     if (added > 0) {

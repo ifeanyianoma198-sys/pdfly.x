@@ -18,66 +18,72 @@ async function dataUrlToUint8(dataUrl: string): Promise<{ bytes: Uint8Array; isP
 }
 
 async function rasterizeImageFileToJpeg(file: File): Promise<Uint8Array> {
-  const url = URL.createObjectURL(file);
-  try {
-    let image: CanvasImageSource;
-    let orientedWidth = 0;
-    let orientedHeight = 0;
+  const normalized = await normalizeImageFileToDataUrl(file, 4096, 'jpeg');
+  const response = await fetch(normalized.dataUrl);
+  return new Uint8Array(await response.arrayBuffer());
+}
 
-    // Prefer the browser-native EXIF decoder. This is the only phone-safe path:
-    // the returned bitmap is already upright, with the correct width and height.
-    // Do not parse EXIF or apply another canvas rotation afterward.
+export async function normalizeImageFileToDataUrl(
+  file: File,
+  maxDimension = 1600,
+  output: 'jpeg' | 'png' = 'jpeg'
+): Promise<{ dataUrl: string; mimeType: 'image/jpeg' | 'image/png'; width: number; height: number }> {
+  const sourceUrl = URL.createObjectURL(file);
+  let image: CanvasImageSource | null = null;
+  let width = 0;
+  let height = 0;
+
+  try {
     if (typeof createImageBitmap === 'function') {
       try {
         const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
         image = bitmap;
-        orientedWidth = bitmap.width;
-        orientedHeight = bitmap.height;
+        width = bitmap.width;
+        height = bitmap.height;
       } catch {
         const el = await new Promise<HTMLImageElement>((resolve, reject) => {
           const loaded = new Image();
           loaded.onload = () => resolve(loaded);
           loaded.onerror = () => reject(new Error(`Unable to load image ${file.name}`));
-          loaded.src = url;
+          loaded.src = sourceUrl;
         });
         image = el;
-        orientedWidth = el.naturalWidth || el.width;
-        orientedHeight = el.naturalHeight || el.height;
+        width = el.naturalWidth || el.width;
+        height = el.naturalHeight || el.height;
       }
     } else {
       const el = await new Promise<HTMLImageElement>((resolve, reject) => {
-        const el = new Image();
-        el.onload = () => resolve(el);
-        el.onerror = () => reject(new Error(`Unable to load image ${file.name}`));
-        el.src = url;
+        const loaded = new Image();
+        loaded.onload = () => resolve(loaded);
+        loaded.onerror = () => reject(new Error(`Unable to load image ${file.name}`));
+        loaded.src = sourceUrl;
       });
       image = el;
-      orientedWidth = el.naturalWidth || el.width;
-      orientedHeight = el.naturalHeight || el.height;
+      width = el.naturalWidth || el.width;
+      height = el.naturalHeight || el.height;
     }
 
-    const maxSide = 4096;
-    const resizeScale = Math.min(1, maxSide / Math.max(orientedWidth, orientedHeight));
-    const canvasWidth = Math.max(1, Math.round(orientedWidth * resizeScale));
-    const canvasHeight = Math.max(1, Math.round(orientedHeight * resizeScale));
+    const scale = Math.min(1, maxDimension / Math.max(width, height, 1));
     const canvas = document.createElement('canvas');
-    canvas.width = canvasWidth;
-    canvas.height = canvasHeight;
+    canvas.width = Math.max(1, Math.round(width * scale));
+    canvas.height = Math.max(1, Math.round(height * scale));
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('Canvas unavailable.');
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(image, 0, 0, canvasWidth, canvasHeight);
-    const blob = await new Promise<Blob>((resolve, reject) => {
-      canvas.toBlob(
-        (b) => (b ? resolve(b) : reject(new Error('Image conversion failed'))),
-        'image/jpeg',
-        0.92
-      );
-    });
-    return new Uint8Array(await blob.arrayBuffer());
+
+    if (output === 'jpeg') {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }
+    ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+
+    const mimeType = output === 'png' ? 'image/png' : 'image/jpeg';
+    const dataUrl = canvas.toDataURL(mimeType, output === 'jpeg' ? 0.92 : undefined);
+    return { dataUrl, mimeType, width: canvas.width, height: canvas.height };
   } finally {
-    URL.revokeObjectURL(url);
+    if (image && typeof (image as ImageBitmap).close === 'function') {
+      (image as ImageBitmap).close();
+    }
+    URL.revokeObjectURL(sourceUrl);
   }
 }
 

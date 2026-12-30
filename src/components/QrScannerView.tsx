@@ -37,7 +37,7 @@ import {
 import type { PdfDocumentRecord } from '../types/pdf';
 import { getDocumentBlob } from '../lib/indexedDb';
 import { destroyPdfDoc, downloadBytes, loadPdfJsDoc, shareOrDownloadFile } from '../lib/pdfEngine';
-import { imageDataUrlsToSearchablePdf } from '../lib/pdfTools';
+import { imageDataUrlsToSearchablePdf, normalizeImageFileToDataUrl } from '../lib/pdfTools';
 import { useLanguage } from '../lib/LanguageContext';
 
 type QrTab = 'qr' | 'barcode' | 'gallery' | 'create' | 'history';
@@ -491,17 +491,12 @@ export function QrScannerView({
     setGalleryResults([]);
     setActiveResult(null);
     try {
-      const url = await new Promise<string>((resolve, reject) => {
-        const r = new FileReader();
-        r.onload = () => (typeof r.result === 'string' ? resolve(r.result) : reject(new Error('Read failed')));
-        r.onerror = () => reject(new Error('Could not read image.'));
-        r.readAsDataURL(file);
-      });
+      const normalized = await normalizeImageFileToDataUrl(file, 1600, 'jpeg');
       const img = await new Promise<HTMLImageElement>((resolve, reject) => {
         const im = new Image();
         im.onload = () => resolve(im);
         im.onerror = () => reject(new Error('Invalid image file.'));
-        im.src = url;
+        im.src = normalized.dataUrl;
       });
       const maxSide = 1600;
       const scale = Math.min(1, maxSide / Math.max(img.width, img.height, 1));

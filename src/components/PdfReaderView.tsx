@@ -46,7 +46,7 @@ import {
   printPdfBytes,
   type PdfSearchMatch,
 } from '../lib/pdfEngine';
-import { applyAnnotationsToPdf } from '../lib/pdfTools';
+import { applyAnnotationsToPdf, normalizeImageFileToDataUrl } from '../lib/pdfTools';
 import { buildReconstructedDocumentFromAi } from '../lib/documentReconstructor';
 import type { ReconstructedDocument } from '../types/reconstruct';
 import { SignatureModal } from './SignatureModal';
@@ -783,31 +783,30 @@ export function PdfReaderView({
     }
   };
 
-  const handleImageInsert = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImageInsert = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setAnnotations((prev) => [
-          ...prev,
-          {
-            id: `img_${Date.now()}`,
-            page: currentPage,
-            type: 'image',
-            x: 0.25,
-            y: 0.25,
-            width: 0.36,
-            height: 0.22,
-            imageDataUrl: reader.result as string,
-          },
-        ]);
-        setActiveTool('select');
-        onNotify('info', `Image added to page ${currentPage}. Drag to position, then tap Save.`);
-      }
-    };
-    reader.readAsDataURL(file);
     e.target.value = '';
+    try {
+      const normalized = await normalizeImageFileToDataUrl(file, 4096, 'png');
+      setAnnotations((prev) => [
+        ...prev,
+        {
+          id: `img_${Date.now()}`,
+          page: currentPage,
+          type: 'image',
+          x: 0.25,
+          y: 0.25,
+          width: 0.36,
+          height: 0.22,
+          imageDataUrl: normalized.dataUrl,
+        },
+      ]);
+      setActiveTool('select');
+      onNotify('info', `Image added to page ${currentPage}. Drag to position, then tap Save.`);
+    } catch (error) {
+      onNotify('error', error instanceof Error ? error.message : 'Could not read image.');
+    }
   };
 
   const handleSignatureConfirm = (dataUrl: string) => {

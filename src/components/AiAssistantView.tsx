@@ -35,6 +35,7 @@ import type { StudioProject } from '../types/studio';
 import { getChatHistory, getDocumentBlob, saveChatHistory } from '../lib/indexedDb';
 import { extractPdfContextForAI, type PdfAiPageImage } from '../lib/pdfEngine';
 import { importRealDocumentFile } from '../lib/documentImport';
+import { normalizeImageFileToDataUrl } from '../lib/pdfTools';
 import { useLanguage } from '../lib/LanguageContext';
 import {
   buildEntriesFromMessages,
@@ -100,30 +101,8 @@ const SUGGESTED_PROMPTS = [
 ];
 
 async function compressImageForAi(file: File): Promise<ChatMessageImage> {
-  const dataUrl = await new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ''));
-    reader.onerror = () => reject(new Error('Failed to read image file.'));
-    reader.readAsDataURL(file);
-  });
-
-  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-    const el = new Image();
-    el.onload = () => resolve(el);
-    el.onerror = () => reject(new Error('Could not decode image.'));
-    el.src = dataUrl;
-  });
-
-  const maxDim = 1600;
-  const scale = Math.min(1, maxDim / Math.max(img.naturalWidth, img.naturalHeight, 1));
-  const c = document.createElement('canvas');
-  c.width = Math.max(1, Math.round(img.naturalWidth * scale));
-  c.height = Math.max(1, Math.round(img.naturalHeight * scale));
-  const ctx = c.getContext('2d');
-  if (!ctx) return { dataUrl, mimeType: file.type || 'image/jpeg', name: file.name };
-  ctx.drawImage(img, 0, 0, c.width, c.height);
-  const outUrl = c.toDataURL('image/jpeg', 0.86);
-  return { dataUrl: outUrl, mimeType: 'image/jpeg', name: file.name };
+  const normalized = await normalizeImageFileToDataUrl(file, 1600, 'jpeg');
+  return { dataUrl: normalized.dataUrl, mimeType: normalized.mimeType, name: file.name };
 }
 
 export function AiAssistantView({

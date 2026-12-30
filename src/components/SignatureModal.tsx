@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { X, Eraser, Check, Upload } from 'lucide-react';
+import { normalizeImageFileToDataUrl } from '../lib/pdfTools';
 
 interface SignatureModalProps {
   open: boolean;
@@ -97,16 +98,15 @@ export function SignatureModal({ open, onClose, onConfirm }: SignatureModalProps
 
   const uploadRef = useRef<HTMLInputElement | null>(null);
 
-  const loadSignatureFile = (file: File) => {
+  const loadSignatureFile = async (file: File) => {
     if (!file.type.startsWith('image/') && !/\.(png|jpg|jpeg|webp|gif)$/i.test(file.name)) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        onConfirm(reader.result);
-        onClose();
-      }
-    };
-    reader.readAsDataURL(file);
+    try {
+      const normalized = await normalizeImageFileToDataUrl(file, 1600, 'png');
+      onConfirm(normalized.dataUrl);
+      onClose();
+    } catch (error) {
+      console.error('Could not load signature image:', error);
+    }
   };
 
   const handleUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
