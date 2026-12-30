@@ -940,7 +940,7 @@ export function StudioView({
         'success',
         /\.pdf$/i.test(file.name)
           ? 'PDF imported with editable text layers.'
-          : 'Poster imported! Tap "Extract Text (OCR)" in Media to turn words into editable layers.'
+          : 'Poster imported and photos are automatically oriented upright.'
       );
     } catch (err) {
       onNotify('error', err instanceof Error ? err.message : 'Failed to import file.');

@@ -1,5 +1,6 @@
 import { PDFDocument } from '@cantoo/pdf-lib';
 import * as pdfjsLib from 'pdfjs-dist';
+import { normalizeImageFileToDataUrl } from './pdfTools';
 import {
   makeId,
   STUDIO_DEFAULT_FILTERS,
@@ -658,16 +659,11 @@ export async function importPdfToStudioProject(file: File): Promise<StudioProjec
 }
 
 export async function importImageToStudioProject(file: File): Promise<StudioProject> {
-  const dataUrl = await new Promise<string>((resolve, reject) => {
-    const r = new FileReader();
-    r.onload = () => (typeof r.result === 'string' ? resolve(r.result) : reject(new Error('Read failed')));
-    r.onerror = () => reject(new Error('Could not read image.'));
-    r.readAsDataURL(file);
-  });
-  const img = await loadImage(dataUrl);
+  const normalized = await normalizeImageFileToDataUrl(file, 4096, 'png');
+  const dataUrl = normalized.dataUrl;
   const maxW = 1280;
-  const ratio = img.width / Math.max(1, img.height);
-  const w = Math.round(Math.min(maxW, Math.max(640, img.width)));
+  const ratio = normalized.width / Math.max(1, normalized.height);
+  const w = Math.round(Math.min(maxW, Math.max(640, normalized.width)));
   const h = Math.round(w / ratio);
 
   const pageId = makeId('page');

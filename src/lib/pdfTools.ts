@@ -23,6 +23,99 @@ async function rasterizeImageFileToJpeg(file: File): Promise<Uint8Array> {
   return new Uint8Array(await response.arrayBuffer());
 }
 
+async function readExifOrientation(file: File): Promise<number> {
+  if (!/\.(jpg|jpeg)$/i.test(file.name) && file.type !== 'image/jpeg') return 1;
+  try {
+    const bytes = new Uint8Array(await file.slice(0, 128 * 1024).arrayBuffer());
+    if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return 1;
+
+    let offset = 2;
+    while (offset + 3 < bytes.length) {
+      if (bytes[offset] !== 0xff) {
+        offset++;
+        continue;
+      }
+      const marker = bytes[offset + 1];
+      offset += 2;
+      if (marker === 0xda || marker === 0xd9) break;
+
+      const segmentLength = (bytes[offset] << 8) | bytes[offset + 1];
+      if (segmentLength < 2) break;
+
+      if (marker === 0xe1) {
+        if (offset + segmentLength > bytes.length) break;
+        const exif = String.fromCharCode(...bytes.slice(offset + 2, offset + 8));
+        if (exif !== 'Exif\0\0') break;
+
+        const tiffOffset = offset + 8;
+        if (tiffOffset + 8 > bytes.length) break;
+        const view = new DataView(bytes.buffer, bytes.byteOffset + tiffOffset, segmentLength - 8);
+        const byteOrder = view.getUint16(0, false);
+        const littleEndian = byteOrder === 0x4949;
+        const ifdOffset = view.getUint32(4, littleEndian);
+        if (ifdOffset + 2 > view.byteLength) break;
+        const entries = view.getUint16(ifdOffset, littleEndian);
+        for (let i = 0; i < entries; i++) {
+          const entryOffset = ifdOffset + 2 + i * 12;
+          if (entryOffset + 10 >= view.byteLength) break;
+          if (view.getUint16(entryOffset, littleEndian) === 0x0112) {
+            return view.getUint16(entryOffset + 8, littleEndian);
+          }
+        }
+        break;
+      }
+
+      offset += segmentLength;
+    }
+  } catch {
+    return 1;
+  }
+  return 1;
+}
+
+function drawExifUpright(
+  ctx: CanvasRenderingContext2D,
+  image: CanvasImageSource,
+  sourceWidth: number,
+  sourceHeight: number,
+  targetWidth: number,
+  targetHeight: number,
+  orientation: number
+): void {
+  const swap = orientation >= 5 && orientation <= 8;
+  const temp = document.createElement('canvas');
+  temp.width = swap ? sourceHeight : sourceWidth;
+  temp.height = swap ? sourceWidth : sourceHeight;
+  const tempCtx = temp.getContext('2d');
+  if (!tempCtx) throw new Error('Canvas unavailable.');
+
+  switch (orientation) {
+    case 2:
+      tempCtx.transform(-1, 0, 0, 1, sourceWidth, 0);
+      break;
+    case 3:
+      tempCtx.transform(-1, 0, 0, -1, sourceWidth, sourceHeight);
+      break;
+    case 4:
+      tempCtx.transform(1, 0, 0, -1, 0, sourceHeight);
+      break;
+    case 5:
+      tempCtx.transform(0, 1, 1, 0, 0, 0);
+      break;
+    case 6:
+      tempCtx.transform(0, 1, -1, 0, sourceHeight, 0);
+      break;
+    case 7:
+      tempCtx.transform(0, -1, -1, 0, sourceHeight, sourceWidth);
+      break;
+    case 8:
+      tempCtx.transform(0, -1, 1, 0, 0, sourceWidth);
+      break;
+  }
+  tempCtx.drawImage(image, 0, 0, sourceWidth, sourceHeight);
+  ctx.drawImage(temp, 0, 0, targetWidth, targetHeight);
+}
+
 export async function normalizeImageFileToDataUrl(
   file: File,
   maxDimension = 1600,
@@ -32,11 +125,13 @@ export async function normalizeImageFileToDataUrl(
   let image: CanvasImageSource | null = null;
   let width = 0;
   let height = 0;
+  let exifOrientation = 1;
 
   try {
     if (typeof createImageBitmap === 'function') {
       try {
-        const bitmapPromise = createImageBitmap(file, { imageOrientation: 'from-image' });
+        exifOrientation = await readExifOrientation(file);
+        const bitmapPromise = createImageBitmap(file, { imageOrientation: 'none' });
         const bitmap = await Promise.race([
           bitmapPromise,
           new Promise<never>((_, reject) =>
@@ -89,10 +184,13 @@ export async function normalizeImageFileToDataUrl(
       height = el.naturalHeight || el.height;
     }
 
-    const scale = Math.min(1, maxDimension / Math.max(width, height, 1));
+    const swapDimensions = exifOrientation >= 5 && exifOrientation <= 8;
+    const orientedWidth = swapDimensions ? height : width;
+    const orientedHeight = swapDimensions ? width : height;
+    const scale = Math.min(1, maxDimension / Math.max(orientedWidth, orientedHeight, 1));
     const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(width * scale));
-    canvas.height = Math.max(1, Math.round(height * scale));
+    canvas.width = Math.max(1, Math.round(orientedWidth * scale));
+    canvas.height = Math.max(1, Math.round(orientedHeight * scale));
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('Canvas unavailable.');
 
@@ -100,7 +198,19 @@ export async function normalizeImageFileToDataUrl(
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
     }
-    ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+    if (exifOrientation === 1 || exifOrientation > 8) {
+      ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+    } else {
+      drawExifUpright(
+        ctx,
+        image,
+        width,
+        height,
+        canvas.width,
+        canvas.height,
+        exifOrientation
+      );
+    }
 
     const mimeType = output === 'png' ? 'image/png' : 'image/jpeg';
     const dataUrl = canvas.toDataURL(mimeType, output === 'jpeg' ? 0.92 : undefined);
