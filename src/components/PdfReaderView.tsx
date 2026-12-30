@@ -1164,6 +1164,18 @@ export function PdfReaderView({
             );
           })}
           <div className="w-px h-5 bg-[#E4E7EC] dark:bg-[#252C3B] mx-1 shrink-0" />
+          <button
+            type="button"
+            onClick={handleRotateCurrentPage}
+            disabled={!pdfDoc || saving}
+            title="Rotate current page 180°"
+            aria-label="Rotate current page 180 degrees"
+            className="inline-flex items-center gap-1.5 px-2.5 h-8 text-xs font-medium rounded-md whitespace-nowrap shrink-0 text-[#DC2626] hover:bg-red-50 dark:hover:bg-red-950/40 disabled:opacity-50"
+          >
+            {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RotateCw className="w-3.5 h-3.5" />}
+            Rotate 180°
+          </button>
+          <div className="w-px h-5 bg-[#E4E7EC] dark:bg-[#252C3B] mx-1 shrink-0" />
           <label className="relative inline-flex items-center gap-1.5 px-2.5 h-8 text-xs font-medium rounded-md text-[#5B6472] dark:text-[#94A3B8] hover:bg-[#F1F3F6] dark:hover:bg-[#191F2C] whitespace-nowrap shrink-0 cursor-pointer overflow-hidden">
             <ImagePlus className="w-3.5 h-3.5" />
             Image
