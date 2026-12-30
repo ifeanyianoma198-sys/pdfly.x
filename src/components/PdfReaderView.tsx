@@ -34,6 +34,7 @@ import {
   PanelLeft,
   ShieldOff,
   Lock,
+  RotateCw,
 } from 'lucide-react';
 import type { PdfAnnotationItem, PdfDocumentRecord } from '../types/pdf';
 import {
@@ -46,7 +47,7 @@ import {
   printPdfBytes,
   type PdfSearchMatch,
 } from '../lib/pdfEngine';
-import { applyAnnotationsToPdf, normalizeImageFileToDataUrl } from '../lib/pdfTools';
+import { applyAnnotationsToPdf, normalizeImageFileToDataUrl, rotatePdfPages } from '../lib/pdfTools';
 import { buildReconstructedDocumentFromAi } from '../lib/documentReconstructor';
 import type { ReconstructedDocument } from '../types/reconstruct';
 import { SignatureModal } from './SignatureModal';
@@ -890,6 +891,22 @@ export function PdfReaderView({
 
   const isBookmarked = (documentRecord.bookmarks || []).includes(currentPage);
 
+  const handleRotateCurrentPage = async () => {
+    if (!pdfDoc || saving) return;
+    try {
+      setSaving(true);
+      const rotated = await rotatePdfPages(currentBytes, 180, [currentPage - 1]);
+      setCurrentBytes(rotated);
+      await onSaveBytes(rotated, pageCount);
+      await loadDoc(rotated);
+      onNotify('success', `Rotated page ${currentPage} by 180° and saved it.`);
+    } catch (err) {
+      onNotify('error', err instanceof Error ? err.message : 'Could not rotate the PDF page.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
     <div
       ref={containerRef}
@@ -943,6 +960,15 @@ export function PdfReaderView({
             / {pageCount}
           </span>
           <div className="w-px h-4 bg-[#E4E7EC] dark:bg-[#252C3B] mx-1" />
+          <button
+            onClick={handleRotateCurrentPage}
+            disabled={!pdfDoc || saving}
+            title="Rotate current page 180°"
+            aria-label="Rotate current page 180 degrees"
+            className="w-7 h-7 flex items-center justify-center rounded text-[#DC2626] hover:bg-white dark:hover:bg-[#121620] disabled:opacity-35"
+          >
+            {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RotateCw className="w-3.5 h-3.5" />}
+          </button>
           <button
             onClick={() => setScale((s) => Math.max(0.45, Number((s - 0.15).toFixed(2))))}
             aria-label="Zoom out"
@@ -1442,6 +1468,15 @@ export function PdfReaderView({
           </button>
         </div>
         <div className="flex items-center gap-1">
+          <button
+            onClick={handleRotateCurrentPage}
+            disabled={!pdfDoc || saving}
+            aria-label="Rotate current page 180 degrees"
+            title="Rotate page 180°"
+            className="w-8 h-8 flex items-center justify-center rounded-lg text-[#DC2626] disabled:opacity-50"
+          >
+            {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <RotateCw className="w-4 h-4" />}
+          </button>
           <button
             onClick={handleReconstructCurrentPage}
             disabled={!pdfDoc || reconstructing}
