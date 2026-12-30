@@ -36,15 +36,31 @@ export async function normalizeImageFileToDataUrl(
   try {
     if (typeof createImageBitmap === 'function') {
       try {
-        const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+        const bitmapPromise = createImageBitmap(file, { imageOrientation: 'from-image' });
+        const bitmap = await Promise.race([
+          bitmapPromise,
+          new Promise<never>((_, reject) =>
+            window.setTimeout(() => reject(new Error(`Image decoding timed out: ${file.name}`)), 15_000)
+          ),
+        ]);
         image = bitmap;
         width = bitmap.width;
         height = bitmap.height;
       } catch {
         const el = await new Promise<HTMLImageElement>((resolve, reject) => {
           const loaded = new Image();
-          loaded.onload = () => resolve(loaded);
-          loaded.onerror = () => reject(new Error(`Unable to load image ${file.name}`));
+          const timeout = window.setTimeout(
+            () => reject(new Error(`Image decoding timed out: ${file.name}`)),
+            15_000
+          );
+          loaded.onload = () => {
+            window.clearTimeout(timeout);
+            resolve(loaded);
+          };
+          loaded.onerror = () => {
+            window.clearTimeout(timeout);
+            reject(new Error(`Unable to load image ${file.name}. HEIC/HEIF images may need to be saved as JPG or PNG first.`));
+          };
           loaded.src = sourceUrl;
         });
         image = el;
@@ -54,8 +70,18 @@ export async function normalizeImageFileToDataUrl(
     } else {
       const el = await new Promise<HTMLImageElement>((resolve, reject) => {
         const loaded = new Image();
-        loaded.onload = () => resolve(loaded);
-        loaded.onerror = () => reject(new Error(`Unable to load image ${file.name}`));
+        const timeout = window.setTimeout(
+          () => reject(new Error(`Image decoding timed out: ${file.name}`)),
+          15_000
+        );
+        loaded.onload = () => {
+          window.clearTimeout(timeout);
+          resolve(loaded);
+        };
+        loaded.onerror = () => {
+          window.clearTimeout(timeout);
+          reject(new Error(`Unable to load image ${file.name}. HEIC/HEIF images may need to be saved as JPG or PNG first.`));
+        };
         loaded.src = sourceUrl;
       });
       image = el;

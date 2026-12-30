@@ -202,9 +202,16 @@ function makeLinearGradient(
 function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();
+    const timeout = window.setTimeout(() => reject(new Error('Image loading timed out. The image format may not be supported on this device.')), 15_000);
     img.crossOrigin = 'anonymous';
-    img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error('Could not load image layer.'));
+    img.onload = () => {
+      window.clearTimeout(timeout);
+      resolve(img);
+    };
+    img.onerror = () => {
+      window.clearTimeout(timeout);
+      reject(new Error('Could not load image layer. Try JPG or PNG instead.'));
+    };
     img.src = src;
   });
 }

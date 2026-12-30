@@ -49,10 +49,23 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
-          globPatterns: ['**/*.{js,mjs,css,html,ico,png,svg,woff,woff2}'],
+          globPatterns: ['**/*.{js,mjs,css,html,ico,png,jpg,jpeg,webp,gif,svg,woff,woff2}'],
           maximumFileSizeToCacheInBytes: 12 * 1024 * 1024,
+          navigateFallback: '/index.html',
           navigateFallbackDenylist: [/^\/api\//],
           runtimeCaching: [
+            {
+              urlPattern: ({ url }) =>
+                url.origin === self.location.origin &&
+                (url.pathname === '/pdf.worker.min.mjs' ||
+                  /\.(?:js|mjs|css|html|png|jpg|jpeg|webp|gif|svg|ico|woff2?|ttf)$/.test(url.pathname)),
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'pdfly-app-assets',
+                expiration: { maxEntries: 150, maxAgeSeconds: 60 * 60 * 24 * 365 },
+                cacheableResponse: { statuses: [0, 200] },
+              },
+            },
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
               handler: 'CacheFirst',
