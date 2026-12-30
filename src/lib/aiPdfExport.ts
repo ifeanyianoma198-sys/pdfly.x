@@ -1,5 +1,11 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from '@cantoo/pdf-lib';
+import fontkit from '@pdf-lib/fontkit';
+import notoSansLatinUrl from '@fontsource/noto-sans/files/noto-sans-latin-400-normal.woff2?url';
+import notoSansArabicUrl from '@fontsource/noto-sans-arabic/files/noto-sans-arabic-arabic-400-normal.woff2?url';
+import notoSansJapaneseUrl from '@fontsource/noto-sans-jp/files/noto-sans-jp-japanese-400-normal.woff2?url';
+import notoSansKoreanUrl from '@fontsource/noto-sans-kr/files/noto-sans-kr-korean-400-normal.woff2?url';
 import type { ChatMessage } from '../types/pdf';
+import type { ResolvedLanguageCode } from './i18n';
 
 const A4_W = 595.28;
 const A4_H = 841.89;
@@ -214,10 +220,8 @@ function tokenizeMathRuns(raw: string, baseBold: boolean): GlyphRun[] {
       continue;
     }
     const code = ch.charCodeAt(0);
-    if ((code >= 0x20 && code <= 0x7e) || (code >= 0xa0 && code <= 0xff)) {
+    if (code >= 0x20) {
       push(ch, baseBold ? 'bold' : 'regular', 'normal');
-    } else {
-      push(' ', baseBold ? 'bold' : 'regular', 'normal');
     }
   }
   return runs;
@@ -423,6 +427,7 @@ function parseStructuredSolution(answerRaw: string): {
 export interface AiPdfExportOptions {
   title: string;
   sourceDocTitle?: string;
+  language?: ResolvedLanguageCode;
   entries: Array<{
     question?: string;
     answer: string;
@@ -432,9 +437,33 @@ export interface AiPdfExportOptions {
 
 export async function generateAiAnswerPdfBytes(options: AiPdfExportOptions): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
+  doc.registerFontkit(fontkit);
+
+  const unicodeFontUrl =
+    options.language === 'ar'
+      ? notoSansArabicUrl
+      : options.language === 'ja'
+        ? notoSansJapaneseUrl
+        : options.language === 'ko'
+          ? notoSansKoreanUrl
+          : notoSansLatinUrl;
+
+  let unicodeFontBytes: ArrayBuffer;
+  try {
+    const fontResponse = await fetch(unicodeFontUrl);
+    if (!fontResponse.ok) throw new Error(`Unable to load PDF font (${fontResponse.status})`);
+    unicodeFontBytes = await fontResponse.arrayBuffer();
+  } catch {
+    unicodeFontBytes = new ArrayBuffer(0);
+  }
+
   const fonts: FontsBundle = {
-    regular: await doc.embedFont(StandardFonts.Helvetica),
-    bold: await doc.embedFont(StandardFonts.HelveticaBold),
+    regular: unicodeFontBytes.byteLength
+      ? await doc.embedFont(new Uint8Array(unicodeFontBytes), { subset: true })
+      : await doc.embedFont(StandardFonts.Helvetica),
+    bold: unicodeFontBytes.byteLength
+      ? await doc.embedFont(new Uint8Array(unicodeFontBytes), { subset: true })
+      : await doc.embedFont(StandardFonts.HelveticaBold),
     symbol: await doc.embedFont(StandardFonts.Symbol),
   };
 

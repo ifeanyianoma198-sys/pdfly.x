@@ -645,6 +645,7 @@ export function AiAssistantView({
     setExportOptions({
       title: safeFileTitle || 'Solution',
       sourceDocTitle: docTitle || undefined,
+      language: resolvedLanguage,
       entries: [{ question: rawUserQ, answer: answerMsg.content, timestamp: answerMsg.createdAt }],
     });
   };
@@ -659,6 +660,7 @@ export function AiAssistantView({
     setExportOptions({
       title: docTitle ? `${docTitle} — Notes` : 'Study Notes & Solutions',
       sourceDocTitle: docTitle || undefined,
+      language: resolvedLanguage,
       entries,
     });
   };
