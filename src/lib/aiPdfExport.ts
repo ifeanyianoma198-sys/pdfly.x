@@ -1,5 +1,5 @@
 import { PDFDocument, StandardFonts, degrees, rgb, type PDFFont, type PDFPage } from '@cantoo/pdf-lib';
-import * as fontkit from '@pdf-lib/fontkit';
+import fontkit from '@pdf-lib/fontkit';
 import notoSansLatinUrl from '../assets/fonts/NotoSans.ttf?url';
 import notoSansArabicUrl from '../assets/fonts/NotoSansArabic.ttf?url';
 import notoSansJapaneseUrl from '../assets/fonts/NotoSansJP.ttf?url';
@@ -518,7 +518,7 @@ export async function generateAiAnswerPdfBytes(options: AiPdfExportOptions): Pro
   let bold: PDFFont;
   if (unicodeFontBytes.byteLength) {
     try {
-      regular = await doc.embedFont(new Uint8Array(unicodeFontBytes), { subset: true });
+      regular = await doc.embedFont(new Uint8Array(unicodeFontBytes));
       bold = regular;
     } catch {
       regular = await doc.embedFont(StandardFonts.Helvetica);
