@@ -488,7 +488,197 @@ function getPdfLabels(language?: ResolvedLanguageCode) {
   }
 }
 
+async function loadAiPdfFont(language?: ResolvedLanguageCode): Promise<string> {
+  const fontUrl =
+    language === 'ar'
+      ? notoSansArabicUrl
+      : language === 'ja'
+        ? notoSansJapaneseUrl
+        : language === 'ko'
+          ? notoSansKoreanUrl
+          : notoSansLatinUrl;
+  const face = new FontFace('NotoPdf', `url(${fontUrl})`, { weight: '400', style: 'normal' });
+  await face.load();
+  document.fonts.add(face);
+  return 'NotoPdf';
+}
+
+function canvasWrapText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number
+): string[] {
+  const lines: string[] = [];
+  for (const paragraph of text.replace(/\r/g, '').split('\n')) {
+    if (!paragraph.trim()) {
+      lines.push('');
+      continue;
+    }
+
+    const cjk = /[\u3400-\u9FFF\u3040-\u30FF\uAC00-\uD7AF]/.test(paragraph);
+    if (cjk) {
+      let line = '';
+      for (const char of Array.from(paragraph)) {
+        if (ctx.measureText(line + char).width <= maxWidth) {
+          line += char;
+        } else {
+          if (line) lines.push(line);
+          line = char;
+        }
+      }
+      if (line) lines.push(line);
+      continue;
+    }
+
+    let line = '';
+    for (const word of paragraph.split(/(\s+)/)) {
+      if (!word) continue;
+      if (ctx.measureText(line + word).width <= maxWidth) {
+        line += word;
+      } else {
+        if (line.trim()) lines.push(line.trimEnd());
+        line = word.trimStart();
+      }
+    }
+    if (line) lines.push(line.trimEnd());
+  }
+  return lines;
+}
+
+async function canvasToJpeg(canvas: HTMLCanvasElement): Promise<Uint8Array> {
+  const blob = await new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob(
+      (value) => (value ? resolve(value) : reject(new Error('Could not render PDF page image.'))),
+      'image/jpeg',
+      0.92
+    );
+  });
+  return new Uint8Array(await blob.arrayBuffer());
+}
+
+async function generateCanvasAiAnswerPdfBytes(options: AiPdfExportOptions): Promise<Uint8Array> {
+  const fontFamily = await loadAiPdfFont(options.language);
+  const labels = getPdfLabels(options.language);
+  const rtl = options.language === 'ar';
+  const width = 1240;
+  const height = 1754;
+  const margin = 104;
+  const contentWidth = width - margin * 2;
+  const lineHeight = 38;
+  const pdf = await PDFDocument.create();
+  let canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  let ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Could not initialize PDF page rendering.');
+
+  const resetPage = () => {
+    ctx!.fillStyle = '#FFFFFF';
+    ctx!.fillRect(0, 0, width, height);
+    ctx!.direction = rtl ? 'rtl' : 'ltr';
+    ctx!.textAlign = rtl ? 'right' : 'left';
+  };
+  resetPage();
+  let y = 72;
+
+  ctx.fillStyle = '#DC2626';
+  ctx.font = `700 30px ${fontFamily}, sans-serif`;
+  ctx.textAlign = rtl ? 'right' : 'left';
+  ctx.direction = rtl ? 'rtl' : 'ltr';
+  if (options.title.trim()) {
+    ctx.fillText(options.title.trim().slice(0, 90), rtl ? width - margin : margin, y);
+  }
+  y += 58;
+
+  ctx.strokeStyle = '#E2E8F0';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(margin, y);
+  ctx.lineTo(width - margin, y);
+  ctx.stroke();
+  y += 42;
+
+  for (let index = 0; index < options.entries.length; index++) {
+    const entry = options.entries[index];
+    const question = entry.question?.trim();
+    const answer = stripAiBoilerplate(entry.answer || '').replace(/\\n/g, '\n');
+
+    const drawTextBlock = (text: string, size: number, color: string, bold = false) => {
+      ctx!.font = `${bold ? 700 : 400} ${size}px ${fontFamily}, sans-serif`;
+      ctx!.fillStyle = color;
+      ctx!.direction = rtl ? 'rtl' : 'ltr';
+      ctx!.textAlign = rtl ? 'right' : 'left';
+      const lines = canvasWrapText(ctx!, formatReadableMath(text), contentWidth - 32);
+      for (const line of lines) {
+        if (y + lineHeight > height - 80) {
+          throw new Error('__NEW_PAGE__');
+        }
+        ctx!.fillText(line, rtl ? width - margin - 16 : margin + 16, y);
+        y += lineHeight;
+      }
+      y += 18;
+    };
+
+    const startEntry = () => {
+      if (y + 150 > height - 80) throw new Error('__NEW_PAGE__');
+      const activeCtx = ctx!;
+      activeCtx.fillStyle = '#FFF1F2';
+      activeCtx.fillRect(margin, y - 46, contentWidth, 92);
+      activeCtx.fillStyle = '#DC2626';
+      activeCtx.font = `700 24px ${fontFamily}, sans-serif`;
+      activeCtx.textAlign = rtl ? 'right' : 'left';
+      activeCtx.fillText(
+        options.entries.length > 1 ? `${labels.question} ${index + 1}` : labels.question,
+        rtl ? width - margin - 24 : margin + 24,
+        y + 18
+      );
+      y += 118;
+    };
+
+    try {
+      if (index > 0) y += 28;
+      if (question && !isPlaceholderDirective(question)) {
+        startEntry();
+        drawTextBlock(question, 24, '#1F2937', true);
+      }
+
+      ctx.fillStyle = '#111827';
+      ctx.font = `700 26px ${fontFamily}, sans-serif`;
+      ctx.textAlign = rtl ? 'right' : 'left';
+      ctx.fillText(labels.answer, rtl ? width - margin : margin, y);
+      y += 54;
+      drawTextBlock(answer, 23, '#1F2937');
+      y += 30;
+    } catch (err) {
+      if (!(err instanceof Error) || err.message !== '__NEW_PAGE__') throw err;
+      const jpeg = await canvasToJpeg(canvas);
+      const image = await pdf.embedJpg(jpeg);
+      const page = pdf.addPage([A4_W, A4_H]);
+      page.drawImage(image, { x: 0, y: 0, width: A4_W, height: A4_H });
+
+      canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('Could not initialize PDF page rendering.');
+      resetPage();
+      y = 72;
+      index--;
+    }
+  }
+
+  const jpeg = await canvasToJpeg(canvas);
+  const image = await pdf.embedJpg(jpeg);
+  const page = pdf.addPage([A4_W, A4_H]);
+  page.drawImage(image, { x: 0, y: 0, width: A4_W, height: A4_H });
+  return pdf.save();
+}
+
 export async function generateAiAnswerPdfBytes(options: AiPdfExportOptions): Promise<Uint8Array> {
+  if (typeof document !== 'undefined') {
+    return generateCanvasAiAnswerPdfBytes(options);
+  }
+
   const doc = await PDFDocument.create();
   try {
     doc.registerFontkit(fontkit);
