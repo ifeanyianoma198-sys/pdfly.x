@@ -19,18 +19,44 @@ async function dataUrlToUint8(dataUrl: string): Promise<{ bytes: Uint8Array; isP
 
 async function rasterizeImageFileToJpeg(file: File): Promise<Uint8Array> {
   const url = URL.createObjectURL(file);
+  let bitmap: ImageBitmap | null = null;
   try {
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const el = new Image();
-      el.onload = () => resolve(el);
-      el.onerror = () => reject(new Error(`Unable to load image ${file.name}`));
-      el.src = url;
-    });
-    // The browser applies embedded EXIF/JPEG orientation while decoding <img>.
-    // Rasterizing every format through a canvas also removes EXIF ambiguity and
-    // makes the resulting JPEG dimensions match the visual orientation.
-    const naturalWidth = img.naturalWidth || img.width;
-    const naturalHeight = img.naturalHeight || img.height;
+    let imageSource: CanvasImageSource;
+    let naturalWidth: number;
+    let naturalHeight: number;
+
+    if ('createImageBitmap' in window) {
+      try {
+        bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+        imageSource = bitmap;
+        naturalWidth = bitmap.width;
+        naturalHeight = bitmap.height;
+      } catch {
+        const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+          const el = new Image();
+          el.onload = () => resolve(el);
+          el.onerror = () => reject(new Error(`Unable to load image ${file.name}`));
+          el.src = url;
+        });
+        imageSource = img;
+        naturalWidth = img.naturalWidth || img.width;
+        naturalHeight = img.naturalHeight || img.height;
+      }
+    } else {
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error(`Unable to load image ${file.name}`));
+        el.src = url;
+      });
+      imageSource = img;
+      naturalWidth = img.naturalWidth || img.width;
+      naturalHeight = img.naturalHeight || img.height;
+    }
+
+    // Decode every uploaded format into an upright, rasterized JPEG. This
+    // applies EXIF orientation explicitly instead of trusting only the <img>
+    // preview path, and removes stretched/cropped page sizing.
     const maxSide = 4096;
     const resizeScale = Math.min(1, maxSide / Math.max(naturalWidth, naturalHeight));
     const outputWidth = Math.max(1, Math.round(naturalWidth * resizeScale));
@@ -42,7 +68,7 @@ async function rasterizeImageFileToJpeg(file: File): Promise<Uint8Array> {
     if (!ctx) throw new Error('Canvas unavailable.');
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(img, 0, 0, outputWidth, outputHeight);
+    ctx.drawImage(imageSource, 0, 0, outputWidth, outputHeight);
     const blob = await new Promise<Blob>((resolve, reject) => {
       canvas.toBlob(
         (b) => (b ? resolve(b) : reject(new Error('Image conversion failed'))),
@@ -52,6 +78,7 @@ async function rasterizeImageFileToJpeg(file: File): Promise<Uint8Array> {
     });
     return new Uint8Array(await blob.arrayBuffer());
   } finally {
+    bitmap?.close();
     URL.revokeObjectURL(url);
   }
 }
