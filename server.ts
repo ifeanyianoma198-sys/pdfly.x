@@ -642,6 +642,164 @@ Start immediately with the very first word visible on the page and end with the 
         return;
       }
 
+      if (task === 'design-agent') {
+        const currentCanvas = body.currentCanvas && typeof body.currentCanvas === 'object' ? body.currentCanvas : null;
+        const availableResources = typeof body.availableResources === 'string' ? body.availableResources.slice(0, 2000) : '';
+        const mode = body.mode === 'edit' ? 'edit' : body.mode === 'create' ? 'create' : 'auto';
+        const recentHistory = Array.isArray(body.history)
+          ? body.history
+              .slice(-6)
+              .map((h: { role?: string; content?: string }) => `${h.role === 'user' ? 'User' : 'Designer'}: ${String(h.content || '').slice(0, 260)}`)
+              .join('\n')
+          : '';
+
+        const systemPrompt = `You are PDFLY Studio's senior graphic designer and autonomous design engine.
+CRITICAL RULES:
+- You DO NOT give tutorials, tips, or tell the user how to edit.
+- You EXECUTE real design actions directly on the Poster Editor canvas so the user immediately sees the finished or updated poster.
+- Always use the editor's exact resources: fonts, shapes (rect, rounded-rect, circle, triangle, star, pentagon, hexagon, diamond, heart, arrow-right, line, frame, badge), gradients, drop shadows/glow, text outlines, pill backgrounds, curved text, image masks (none, rounded, circle, diamond, hexagon, arch), borders, and AI-generated images.
+- Canvas dimensions: ${width}x${height} px. Keep all main text inside safe margins (7%–93% X, 6%–94% Y). Never clip headlines off-screen.
+- For NEW posters (or when the user asks to completely redesign/create a poster), emit a "replace_poster" action with a rich, layered, magazine-quality composition (decorative ambient shapes, frame/accent bars, kicker badge, bold headline, readable body copy, styled CTA pill, footer venue/date line) PLUS optionally a "generate_ai_background" or "add_ai_image" action when imagery makes the poster dramatically better (e.g., football player, concert stage, birthday balloons, graduation campus, food, product, university event, wedding florals).
+- For EDIT requests on an existing poster (e.g. "make the background black and gold", "make the title bigger", "add a glowing effect", "add a picture of a football player", "make it look more professional", "change colors", "move title up", "remove the circle"), DO NOT wipe the poster unnecessarily — emit targeted "set_background", "update_layer", "add_text", "add_shape", "remove_layer", "reorder_layer", "generate_ai_background", or "add_ai_image" actions!
+- When the user asks for a glowing effect, set shadowEnabled=true with a bright matching hex shadowColor and shadowBlur between 24 and 48 (and shadowOffsetX=0, shadowOffsetY=0).
+- When the user asks to add a picture/photo/illustration of something (e.g. "add a picture of a football player"), emit an "add_ai_image" action with a detailed descriptive imagePrompt (no text inside the image) and sensible x, y, width, height, mask!
+- Return strictly JSON matching the schema. Always keep "summary" to 1 short sentence describing the actual changes applied (never instructions).`;
+
+        const userPrompt = [
+          `Mode: ${mode}`,
+          `User request: ${prompt || 'Design a modern professional event poster'}`,
+          recentHistory ? `Recent conversation:\n${recentHistory}` : '',
+          currentCanvas ? `Current canvas state (JSON):\n${JSON.stringify(currentCanvas).slice(0, 7000)}` : 'Current canvas: empty',
+          availableResources ? `Available editor resources:\n${availableResources}` : '',
+        ]
+          .filter(Boolean)
+          .join('\n\n');
+
+        const result = await createWithFallback(ai, 'gemini-helium', (model) => ({
+          model,
+          system_instruction: systemPrompt,
+          input: userPrompt,
+          response_format: {
+            type: 'text' as const,
+            mime_type: 'application/json' as const,
+            schema: {
+              type: 'object' as const,
+              properties: {
+                summary: { type: 'string' as const },
+                title: { type: 'string' as const },
+                actions: {
+                  type: 'array' as const,
+                  items: {
+                    type: 'object' as const,
+                    properties: {
+                      type: {
+                        type: 'string' as const,
+                        enum: [
+                          'replace_poster',
+                          'set_background',
+                          'add_text',
+                          'add_shape',
+                          'update_layer',
+                          'remove_layer',
+                          'reorder_layer',
+                          'generate_ai_background',
+                          'add_ai_image',
+                        ],
+                      },
+                      // Targeting for update/remove/reorder
+                      targetId: { type: 'string' as const },
+                      targetName: { type: 'string' as const },
+                      targetRole: { type: 'string' as const }, // e.g. 'headline', 'kicker', 'body', 'cta', 'footer', 'all_text', 'all_shapes'
+                      orderDir: { type: 'string' as const }, // 'front' | 'back' | 'forward' | 'backward'
+                      // Background / palette / replace_poster fields
+                      bgType: { type: 'string' as const }, // 'solid' | 'gradient' | 'transparent'
+                      bgColor: { type: 'string' as const },
+                      bgStart: { type: 'string' as const },
+                      bgEnd: { type: 'string' as const },
+                      bgAngle: { type: 'number' as const },
+                      imageBlur: { type: 'number' as const },
+                      imageOpacity: { type: 'number' as const },
+                      accent: { type: 'string' as const },
+                      textColor: { type: 'string' as const },
+                      mutedColor: { type: 'string' as const },
+                      isDark: { type: 'boolean' as const },
+                      kicker: { type: 'string' as const },
+                      headline: { type: 'string' as const },
+                      body: { type: 'string' as const },
+                      cta: { type: 'string' as const },
+                      footer: { type: 'string' as const },
+                      layoutStyle: { type: 'string' as const }, // 'bold-left' | 'centered-luxury' | 'split-editorial' | 'framed-classic' | 'modern-event'
+                      fontPair: { type: 'string' as const }, // 'bricolage' | 'playfair' | 'impact' | 'jakarta' | 'mono'
+                      // Shared geometry & style
+                      name: { type: 'string' as const },
+                      x: { type: 'number' as const },
+                      y: { type: 'number' as const },
+                      width: { type: 'number' as const },
+                      height: { type: 'number' as const },
+                      rotation: { type: 'number' as const },
+                      opacity: { type: 'number' as const },
+                      // Relative adjustments for update_layer
+                      scaleFont: { type: 'number' as const }, // e.g. 1.25 for 25% bigger
+                      deltaY: { type: 'number' as const },
+                      deltaX: { type: 'number' as const },
+                      // Text properties
+                      text: { type: 'string' as const },
+                      fontFamily: { type: 'string' as const },
+                      fontSize: { type: 'number' as const },
+                      fontWeight: { type: 'number' as const },
+                      italic: { type: 'boolean' as const },
+                      underline: { type: 'boolean' as const },
+                      uppercase: { type: 'boolean' as const },
+                      color: { type: 'string' as const },
+                      align: { type: 'string' as const },
+                      letterSpacing: { type: 'number' as const },
+                      lineHeight: { type: 'number' as const },
+                      textBgColor: { type: 'string' as const },
+                      textBgRadius: { type: 'number' as const },
+                      outlineColor: { type: 'string' as const },
+                      outlineWidth: { type: 'number' as const },
+                      curve: { type: 'number' as const },
+                      // Shape properties
+                      shape: { type: 'string' as const },
+                      fill: { type: 'string' as const },
+                      fillStart: { type: 'string' as const },
+                      fillEnd: { type: 'string' as const },
+                      strokeColor: { type: 'string' as const },
+                      strokeWidth: { type: 'number' as const },
+                      cornerRadius: { type: 'number' as const },
+                      // Shadow / Glow
+                      shadowEnabled: { type: 'boolean' as const },
+                      shadowColor: { type: 'string' as const },
+                      shadowBlur: { type: 'number' as const },
+                      shadowOffsetX: { type: 'number' as const },
+                      shadowOffsetY: { type: 'number' as const },
+                      // Image generation
+                      imagePrompt: { type: 'string' as const },
+                      mask: { type: 'string' as const },
+                      borderColor: { type: 'string' as const },
+                      borderWidth: { type: 'number' as const },
+                    },
+                    required: ['type'],
+                  },
+                },
+              },
+              required: ['summary', 'actions'],
+            },
+          },
+          generation_config: { thinking_level: 'low' as const },
+          store: false,
+        }));
+
+        const raw = result.output_text || '{}';
+        const parsed = JSON.parse(raw);
+        res.json({
+          summary: typeof parsed.summary === 'string' ? parsed.summary : 'Applied changes to your poster.',
+          title: typeof parsed.title === 'string' ? parsed.title : '',
+          actions: Array.isArray(parsed.actions) ? parsed.actions : [],
+        });
+        return;
+      }
+
       // generate-poster (default): returns complete editable poster structure as JSON
       const result = await createWithFallback(ai, 'gemini-helium', (model) => ({
         model,
@@ -689,28 +847,34 @@ Return JSON with:
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'Studio AI error.';
       console.error('Studio AI error:', msg);
-      res.status(isQuotaOrRateLimitError(error) ? 429 : 500).json({ error: msg.slice(0, 220) });
+      res.status(isQuotaOrRateLimitError(error) ? 429 : 500).json({ error: msg.slice(0, 260) });
     }
   });
 
-  // PDFLY Studio — Gemini AI Background / Illustration Generator
+  // PDFLY Studio — Gemini AI Background / Subject Illustration Generator
   app.post('/api/studio/ai-image', async (req, res) => {
     try {
       const ai = getGeminiClient();
       if (!ai) {
         res.status(503).json({
-          error: 'GEMINI_API_KEY is not configured. Add it in your environment secrets to generate AI backgrounds.',
+          error: 'GEMINI_API_KEY is not configured. Add it in your environment secrets to generate AI images.',
         });
         return;
       }
       const prompt = typeof req.body?.prompt === 'string' ? req.body.prompt.trim().slice(0, 1200) : '';
+      const kind = req.body?.kind === 'subject' ? 'subject' : 'background';
       if (!prompt) {
         res.status(400).json({ error: 'Please enter a description of the image or background.' });
         return;
       }
+      const styledPrompt =
+        kind === 'subject'
+          ? `High-resolution editorial graphic design photo/illustration, clean centered composition, crisp lighting, NO text, NO words, NO watermarks: ${prompt}`
+          : `High-resolution atmospheric graphic design poster background with clean negative space for typography overlay, cohesive lighting, NO text, NO letters, NO watermarks: ${prompt}`;
+
       const interaction = await ai.interactions.create({
         model: 'gemini-3.1-flash-lite-image',
-        input: `High-resolution clean graphic design background or illustration, no text overlay: ${prompt}`,
+        input: styledPrompt,
         store: false,
       });
       const outImg = interaction.output_image;
@@ -723,7 +887,17 @@ Return JSON with:
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'AI image generation failed.';
       console.error('Studio AI image error:', msg);
-      res.status(isQuotaOrRateLimitError(error) ? 429 : 500).json({ error: msg.slice(0, 220) });
+      const isQuota = isQuotaOrRateLimitError(error);
+      const isForbidden = /403|permission|billing|api.?key/i.test(msg);
+      res
+        .status(isQuota ? 429 : isForbidden ? 403 : 500)
+        .json({
+          error: isQuota
+            ? 'AI image quota reached or billing required for image generation. Try again shortly or verify your Gemini API key tier.'
+            : isForbidden
+              ? 'AI image generation requires a billing-enabled Gemini API key in Settings > Secrets.'
+              : msg.slice(0, 260),
+        });
     }
   });
 

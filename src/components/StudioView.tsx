@@ -24,8 +24,10 @@ import {
   Palette,
   Plus,
   Redo2,
+  RefreshCw,
   Ruler,
   ScanText,
+  Send,
   Share2,
   Shapes,
   Sliders,
@@ -70,6 +72,10 @@ import {
   importPdfToStudioProject,
   renderPageToCanvas,
 } from '../lib/studioRenderer';
+import {
+  renderPosterPreviewDataUrl,
+  runStudioAiAgent,
+} from '../lib/studioAiAgent';
 import { StudioCanvasStage } from './StudioCanvasStage';
 import { StudioPropertiesPanel } from './StudioPropertiesPanel';
 
@@ -113,7 +119,23 @@ interface StudioViewProps {
   onBack: () => void;
   onProjectChange?: (projectId: string) => void;
   onSaveToLibrary: (title: string, bytes: Uint8Array, source: 'created') => Promise<void>;
+  onSendPosterToChat?: (payload: {
+    title: string;
+    dataUrl: string;
+    mimeType: string;
+    projectId: string;
+    summary: string;
+  }) => Promise<void>;
   onNotify: (type: 'success' | 'error' | 'info', msg: string) => void;
+}
+
+interface StudioAiChatEntry {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  previewDataUrl?: string;
+  isError?: boolean;
+  warning?: string;
 }
 
 function ScrollDownPanel({
@@ -183,6 +205,7 @@ export function StudioView({
   onBack,
   onProjectChange,
   onSaveToLibrary,
+  onSendPosterToChat,
   onNotify,
 }: StudioViewProps) {
   const [project, setProject] = useState<StudioProject>(initialProject);
@@ -220,9 +243,14 @@ export function StudioView({
   const [exportTransparent, setExportTransparent] = useState(false);
   const [exportSizeId, setExportSizeId] = useState('original');
 
-  // AI state
+  // AI Designer Agent state
   const [aiPrompt, setAiPrompt] = useState('');
   const [aiBusy, setAiBusy] = useState<string | null>(null);
+  const [aiStatusText, setAiStatusText] = useState('');
+  const [aiLastPrompt, setAiLastPrompt] = useState('');
+  const [aiChat, setAiChat] = useState<StudioAiChatEntry[]>([]);
+  const [sendingToChat, setSendingToChat] = useState(false);
+  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
   const [aiPalettes, setAiPalettes] = useState<
     Array<{ name: string; bgStart: string; bgEnd: string; accent: string; text: string; muted: string }>
   >([]);
@@ -654,209 +682,86 @@ export function StudioView({
     }
   };
 
-  // Gemini AI helpers
-  const runAiGeneratePoster = async () => {
-    if (!aiPrompt.trim()) {
-      onNotify('info', 'Describe the poster you want to create.');
+  // Real AI Graphic Designer Agent (generates & edits live poster layers directly + renders preview image)
+  const runAiDesignTurn = async (promptOverride?: string, mode: 'create' | 'edit' | 'auto' = 'auto') => {
+    const q = (promptOverride ?? aiPrompt).trim();
+    if (!q) {
+      onNotify('info', 'Describe the poster to create or the edit you want.');
       return;
     }
-    setAiBusy('poster');
+    setAiLastPrompt(q);
+    if (!promptOverride) setAiPrompt('');
+    setAiBusy(mode === 'create' ? 'poster' : 'edit');
+    setAiStatusText('Planning your design...');
+    const userEntry: StudioAiChatEntry = { id: makeId('u'), role: 'user', text: q };
+    setAiChat((prev) => [...prev, userEntry]);
+
     try {
-      const resp = await fetch('/api/studio/ai', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          task: 'generate-poster',
-          prompt: aiPrompt,
-          width: project.width,
-          height: project.height,
-        }),
+      const result = await runStudioAiAgent({
+        prompt: q,
+        project,
+        activePage,
+        mode,
+        history: aiChat.slice(-6).map((m) => ({ role: m.role, content: m.text })),
+        onStatus: (msg) => setAiStatusText(msg),
       });
-      const data = await resp.json();
-      if (!resp.ok) throw new Error(data.error || 'AI generation failed.');
-      const d = data.design;
-      const W = project.width;
-      const H = project.height;
-      const page: StudioPage = {
-        id: activePage.id,
-        name: d.title || activePage.name,
-        background: {
-          type: 'gradient',
-          color: d.bgStart || '#0F172A',
-          gradient: { start: d.bgStart || '#0F172A', end: d.bgEnd || '#1E293B', angle: 150 },
-        },
-        layers: [
-          {
-            id: makeId('shp'),
-            name: 'Ambient Circle',
-            type: 'shape',
-            x: Math.round(W * 0.56),
-            y: Math.round(-H * 0.1),
-            width: Math.round(W * 0.6),
-            height: Math.round(W * 0.6),
-            rotation: 0,
-            opacity: d.isDark ? 0.25 : 0.14,
-            visible: true,
-            locked: false,
-            shape: 'circle',
-            fill: d.accent || '#DC2626',
-          },
-          {
-            id: makeId('txt'),
-            name: 'Kicker',
-            type: 'text',
-            x: Math.round(W * 0.08),
-            y: Math.round(H * 0.12),
-            width: Math.round(W * 0.84),
-            height: 52,
-            rotation: 0,
-            opacity: 1,
-            visible: true,
-            locked: false,
-            text: d.kicker || 'FEATURED EVENT',
-            textStyle: {
-              fontFamily: '"Plus Jakarta Sans", system-ui, sans-serif',
-              fontSize: Math.round(W * 0.028),
-              fontWeight: 800,
-              italic: false,
-              underline: false,
-              color: d.accent || '#DC2626',
-              align: 'left',
-              letterSpacing: 4,
-              lineHeight: 1.2,
-              uppercase: true,
-            },
-          },
-          {
-            id: makeId('txt'),
-            name: 'Headline',
-            type: 'text',
-            x: Math.round(W * 0.08),
-            y: Math.round(H * 0.2),
-            width: Math.round(W * 0.84),
-            height: Math.round(H * 0.28),
-            rotation: 0,
-            opacity: 1,
-            visible: true,
-            locked: false,
-            text: d.headline || 'Your Bold Headline',
-            textStyle: {
-              fontFamily: '"Bricolage Grotesque", system-ui, sans-serif',
-              fontSize: Math.round(Math.min(W, H) * 0.1),
-              fontWeight: 900,
-              italic: false,
-              underline: false,
-              color: d.textColor || '#FFFFFF',
-              align: 'left',
-              letterSpacing: -1,
-              lineHeight: 0.98,
-            },
-          },
-          {
-            id: makeId('txt'),
-            name: 'Body Details',
-            type: 'text',
-            x: Math.round(W * 0.08),
-            y: Math.round(H * 0.52),
-            width: Math.round(W * 0.8),
-            height: Math.round(H * 0.16),
-            rotation: 0,
-            opacity: 1,
-            visible: true,
-            locked: false,
-            text: d.body || '',
-            textStyle: {
-              fontFamily: '"Plus Jakarta Sans", system-ui, sans-serif',
-              fontSize: Math.round(W * 0.03),
-              fontWeight: 500,
-              italic: false,
-              underline: false,
-              color: d.mutedColor || '#CBD5E1',
-              align: 'left',
-              letterSpacing: 0,
-              lineHeight: 1.45,
-            },
-          },
-          {
-            id: makeId('shp'),
-            name: 'CTA Button',
-            type: 'shape',
-            x: Math.round(W * 0.08),
-            y: Math.round(H * 0.76),
-            width: Math.round(W * 0.44),
-            height: 82,
-            rotation: 0,
-            opacity: 1,
-            visible: true,
-            locked: false,
-            shape: 'rounded-rect',
-            fill: d.accent || '#DC2626',
-            cornerRadius: 41,
-          },
-          {
-            id: makeId('txt'),
-            name: 'CTA Label',
-            type: 'text',
-            x: Math.round(W * 0.1),
-            y: Math.round(H * 0.76) + 20,
-            width: Math.round(W * 0.4),
-            height: 46,
-            rotation: 0,
-            opacity: 1,
-            visible: true,
-            locked: false,
-            text: d.cta || 'LEARN MORE',
-            textStyle: {
-              fontFamily: '"Plus Jakarta Sans", system-ui, sans-serif',
-              fontSize: Math.round(W * 0.028),
-              fontWeight: 800,
-              italic: false,
-              underline: false,
-              color: '#FFFFFF',
-              align: 'center',
-              letterSpacing: 2,
-              lineHeight: 1.1,
-              uppercase: true,
-            },
-          },
-          {
-            id: makeId('txt'),
-            name: 'Footer',
-            type: 'text',
-            x: Math.round(W * 0.08),
-            y: Math.round(H * 0.89),
-            width: Math.round(W * 0.84),
-            height: 46,
-            rotation: 0,
-            opacity: 1,
-            visible: true,
-            locked: false,
-            text: d.footer || '',
-            textStyle: {
-              fontFamily: '"Plus Jakarta Sans", system-ui, sans-serif',
-              fontSize: Math.round(W * 0.024),
-              fontWeight: 600,
-              italic: false,
-              underline: false,
-              color: d.mutedColor || '#CBD5E1',
-              align: 'left',
-              letterSpacing: 1,
-              lineHeight: 1.2,
-            },
-          },
-        ],
-      };
+
       commitChange((prev) => ({
         ...prev,
-        title: d.title || prev.title,
-        pages: prev.pages.map((p) => (p.id === prev.activePageId ? page : p)),
+        title: result.nextTitle || prev.title,
+        pages: prev.pages.map((p) => (p.id === prev.activePageId ? result.nextPage : p)),
       }));
       setSelectedId(null);
-      onNotify('success', 'Editable AI poster generated!');
+
+      const warningText = result.imageWarnings.length ? result.imageWarnings[0] : undefined;
+      setAiChat((prev) => [
+        ...prev,
+        {
+          id: makeId('a'),
+          role: 'assistant',
+          text: result.summary,
+          previewDataUrl: result.previewDataUrl,
+          warning: warningText,
+        },
+      ]);
+      onNotify(
+        warningText ? 'info' : 'success',
+        warningText ? `${result.summary} (Image note: ${warningText})` : result.summary
+      );
     } catch (err) {
-      onNotify('error', err instanceof Error ? err.message : 'AI poster generation failed.');
+      const msg = err instanceof Error ? err.message : 'AI poster generation failed.';
+      setAiChat((prev) => [
+        ...prev,
+        { id: makeId('e'), role: 'assistant', text: msg, isError: true },
+      ]);
+      onNotify('error', msg);
     } finally {
       setAiBusy(null);
+      setAiStatusText('');
+    }
+  };
+
+  const handleSendCurrentPosterToChat = async (customSummary?: string) => {
+    if (!onSendPosterToChat) {
+      onNotify('info', 'Chat sharing is not available here.');
+      return;
+    }
+    setSendingToChat(true);
+    try {
+      const savedProj = { ...project, updatedAt: Date.now() };
+      await saveStudioProject(savedProj);
+      const dataUrl = await renderPosterPreviewDataUrl(activePage, project.width, project.height, 1280);
+      await onSendPosterToChat({
+        title: project.title || 'PDFLY Poster',
+        dataUrl,
+        mimeType: 'image/png',
+        projectId: savedProj.id,
+        summary: customSummary || `Shared poster design: **${project.title || 'PDFLY Poster'}**`,
+      });
+    } catch (err) {
+      onNotify('error', err instanceof Error ? err.message : 'Could not send poster to chat.');
+    } finally {
+      setSendingToChat(false);
     }
   };
 
@@ -1677,28 +1582,183 @@ export function StudioView({
     }
 
     if (drawerTab === 'ai') {
+      const quickChips = [
+        'Black and gold luxury style',
+        'Make the title bigger',
+        'Add a glowing effect',
+        'Add a picture of a football player',
+        'Modern university event poster',
+        'Make it look more professional',
+      ];
       return (
         <div className="space-y-3">
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-gray-400">
-            AI Design Studio
+          <div className="flex items-center justify-between">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-gray-300 flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5 text-[#EF4444]" />
+              AI Poster Designer
+            </div>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                disabled={!historyPast.length}
+                onClick={handleUndo}
+                title="Undo last AI edit"
+                className="w-7 h-7 rounded-lg bg-white/8 hover:bg-white/15 flex items-center justify-center disabled:opacity-30"
+              >
+                <Undo2 className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                disabled={!historyFuture.length}
+                onClick={handleRedo}
+                title="Redo"
+                className="w-7 h-7 rounded-lg bg-white/8 hover:bg-white/15 flex items-center justify-center disabled:opacity-30"
+              >
+                <Redo2 className="w-3.5 h-3.5" />
+              </button>
+              {aiLastPrompt && (
+                <button
+                  type="button"
+                  disabled={aiBusy !== null}
+                  onClick={() => runAiDesignTurn(aiLastPrompt, 'create')}
+                  title="Regenerate last poster"
+                  className="w-7 h-7 rounded-lg bg-white/8 hover:bg-white/15 flex items-center justify-center disabled:opacity-30"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
           </div>
+
           <textarea
             rows={3}
             value={aiPrompt}
             onChange={(e) => setAiPrompt(e.target.value)}
-            placeholder="Describe a poster, e.g. 'Tech meetup flyer in Lagos, modern neon blue, Saturday 4PM'"
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                runAiDesignTurn(undefined, 'auto');
+              }
+            }}
+            placeholder="Describe a poster to create or an edit to apply (e.g. 'Make the background black and gold' or 'Modern university tech summit flyer')..."
             className="w-full p-3 rounded-xl bg-[#0B0E14] border border-white/15 text-xs text-white resize-none focus:outline-none focus:border-[#DC2626]"
           />
-          <button
-            type="button"
-            disabled={aiBusy !== null}
-            onClick={runAiGeneratePoster}
-            className="w-full h-10 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs font-semibold flex items-center justify-center gap-2 disabled:opacity-50"
-          >
-            {aiBusy === 'poster' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-            Generate Editable Poster
-          </button>
+
           <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              disabled={aiBusy !== null}
+              onClick={() => runAiDesignTurn(undefined, 'create')}
+              className="h-10 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs font-semibold flex items-center justify-center gap-1.5 disabled:opacity-50"
+            >
+              {aiBusy === 'poster' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+              Generate Poster
+            </button>
+            <button
+              type="button"
+              disabled={aiBusy !== null}
+              onClick={() => runAiDesignTurn(undefined, 'edit')}
+              className="h-10 rounded-xl bg-white/12 hover:bg-white/20 text-white text-xs font-semibold flex items-center justify-center gap-1.5 disabled:opacity-50"
+            >
+              {aiBusy === 'edit' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sliders className="w-4 h-4" />}
+              Apply Edit
+            </button>
+          </div>
+
+          {onSendPosterToChat && (
+            <button
+              type="button"
+              disabled={sendingToChat || aiBusy !== null}
+              onClick={() => handleSendCurrentPosterToChat()}
+              className="w-full h-9 rounded-xl bg-emerald-600/90 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center justify-center gap-1.5 disabled:opacity-50"
+            >
+              {sendingToChat ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+              Send Poster to Chat
+            </button>
+          )}
+
+          {aiBusy && aiStatusText && (
+            <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-red-500/15 border border-red-400/30 text-[11px] text-red-100">
+              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0 text-red-300" />
+              <span className="truncate">{aiStatusText}</span>
+            </div>
+          )}
+
+          {/* Quick one-tap designer prompts */}
+          <div className="space-y-1.5">
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-gray-400">
+              Quick AI Actions
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {quickChips.map((chip) => (
+                <button
+                  key={chip}
+                  type="button"
+                  disabled={aiBusy !== null}
+                  onClick={() => runAiDesignTurn(chip, 'auto')}
+                  className="px-2.5 py-1 rounded-full bg-white/8 hover:bg-[#DC2626]/25 hover:border-red-400/50 border border-white/10 text-[10px] font-medium text-gray-200 transition-colors disabled:opacity-40"
+                >
+                  {chip}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Real AI Editing Conversation with Live Rendered Poster Images */}
+          {aiChat.length > 0 && (
+            <div className="space-y-2.5 pt-2 border-t border-white/10">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-gray-400">
+                Design Conversation
+              </div>
+              {aiChat.map((entry) => (
+                <div
+                  key={entry.id}
+                  className={`rounded-xl p-2.5 text-[11px] space-y-2 ${
+                    entry.role === 'user'
+                      ? 'bg-[#DC2626]/20 border border-red-500/30 text-white ml-4'
+                      : entry.isError
+                        ? 'bg-red-950/50 border border-red-500/50 text-red-200'
+                        : 'bg-white/[0.05] border border-white/10 text-gray-200'
+                  }`}
+                >
+                  <div className="leading-relaxed">{entry.text}</div>
+                  {entry.warning && (
+                    <div className="text-[10px] text-amber-300 bg-amber-500/10 border border-amber-400/20 rounded-lg px-2 py-1">
+                      Note: {entry.warning}
+                    </div>
+                  )}
+                  {entry.previewDataUrl && (
+                    <div className="space-y-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setLightboxUrl(entry.previewDataUrl || null)}
+                        className="block w-full rounded-lg overflow-hidden border border-white/15 bg-black/40 hover:border-red-400/60 transition-colors"
+                      >
+                        <img
+                          src={entry.previewDataUrl}
+                          alt="Generated poster preview"
+                          className="w-full max-h-48 object-contain"
+                        />
+                      </button>
+                      {onSendPosterToChat && (
+                        <button
+                          type="button"
+                          disabled={sendingToChat}
+                          onClick={() => handleSendCurrentPosterToChat(entry.text)}
+                          className="w-full h-7 rounded-lg bg-emerald-600/80 hover:bg-emerald-500 text-white text-[10px] font-semibold flex items-center justify-center gap-1"
+                        >
+                          <Send className="w-3 h-3" /> Send This Picture to Chat
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Extra AI Utilities */}
+          <div className="grid grid-cols-2 gap-2 pt-2 border-t border-white/10">
             <button
               type="button"
               disabled={aiBusy !== null}
@@ -1722,10 +1782,10 @@ export function StudioView({
             type="button"
             disabled={aiBusy !== null}
             onClick={runAiLayoutTips}
-            className="w-full h-9 rounded-xl border border-white/15 hover:bg-white/10 text-[11px] font-medium flex items-center justify-center gap-1.5 disabled:opacity-50"
+            className="w-full h-8 rounded-xl border border-white/12 hover:bg-white/10 text-[10px] font-medium text-gray-300 flex items-center justify-center gap-1.5 disabled:opacity-50"
           >
-            {aiBusy === 'tips' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sliders className="w-3.5 h-3.5" />}
-            Critique My Design
+            {aiBusy === 'tips' ? <Loader2 className="w-3 h-3 animate-spin" /> : <Sliders className="w-3 h-3" />}
+            Design Feedback
           </button>
 
           {aiPalettes.length > 0 && (
@@ -1884,6 +1944,18 @@ export function StudioView({
           >
             <Layers className="w-4 h-4" />
           </button>
+          {onSendPosterToChat && (
+            <button
+              type="button"
+              disabled={sendingToChat}
+              onClick={() => handleSendCurrentPosterToChat()}
+              title="Send poster image to chat"
+              className="inline-flex items-center gap-1.5 h-9 px-2.5 sm:px-3 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold disabled:opacity-50"
+            >
+              {sendingToChat ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+              <span className="hidden md:inline">Send to Chat</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setExportOpen(true)}
@@ -2507,6 +2579,44 @@ export function StudioView({
               ))}
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Full-Size Poster Preview Lightbox */}
+      {lightboxUrl && (
+        <div
+          onClick={() => setLightboxUrl(null)}
+          className="fixed inset-0 z-[60] bg-black/90 backdrop-blur-md flex flex-col items-center justify-center p-4"
+        >
+          <button
+            type="button"
+            onClick={() => setLightboxUrl(null)}
+            aria-label="Close preview"
+            className="absolute top-4 right-4 w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center"
+          >
+            <X className="w-5 h-5" />
+          </button>
+          <img
+            src={lightboxUrl}
+            alt="Full size poster"
+            onClick={(e) => e.stopPropagation()}
+            className="max-w-full max-h-[82dvh] rounded-xl shadow-2xl border border-white/15 object-contain"
+          />
+          {onSendPosterToChat && (
+            <button
+              type="button"
+              disabled={sendingToChat}
+              onClick={(e) => {
+                e.stopPropagation();
+                setLightboxUrl(null);
+                handleSendCurrentPosterToChat();
+              }}
+              className="mt-4 inline-flex items-center gap-2 px-5 h-11 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold shadow-xl"
+            >
+              <Send className="w-4 h-4" />
+              Send to Chat
+            </button>
+          )}
         </div>
       )}
     </div>

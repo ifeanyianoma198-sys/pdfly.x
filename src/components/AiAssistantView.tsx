@@ -8,6 +8,7 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  Download,
   FileDown,
   FileText,
   GraduationCap,
@@ -15,7 +16,9 @@ import {
   Languages,
   ListChecks,
   Loader2,
+  Maximize2,
   MoreHorizontal,
+  Palette,
   Paperclip,
   RefreshCw,
   Share2,
@@ -28,6 +31,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import type { ChatMessage, ChatMessageImage, PdfDocumentRecord } from '../types/pdf';
+import type { StudioProject } from '../types/studio';
 import { getChatHistory, getDocumentBlob, saveChatHistory } from '../lib/indexedDb';
 import { extractPdfContextForAI, type PdfAiPageImage } from '../lib/pdfEngine';
 import { importRealDocumentFile } from '../lib/documentImport';
@@ -38,6 +42,9 @@ import {
   isPlaceholderDirective,
   type AiPdfExportOptions,
 } from '../lib/aiPdfExport';
+import { getStudioProject, saveStudioProject } from '../lib/studioStorage';
+import { createBlankStudioProject } from '../lib/studioTemplates';
+import { detectPosterRequestIntent, runStudioAiAgent } from '../lib/studioAiAgent';
 import { AiPdfPreviewModal } from './AiPdfPreviewModal';
 import { PdfFileIcon } from './PdfLogo';
 
@@ -61,6 +68,8 @@ interface AiAssistantViewProps {
   onClearInitial: () => void;
   onSaveNewPdf: (title: string, bytes: Uint8Array, source: 'created') => Promise<PdfDocumentRecord>;
   onOpenDocumentInReader: (doc: PdfDocumentRecord) => void;
+  onOpenStudioProject?: (project: StudioProject) => void;
+  chatRefreshToken?: number;
   onNotify: (type: 'success' | 'error' | 'info', msg: string) => void;
 }
 
@@ -119,6 +128,8 @@ export function AiAssistantView({
   onClearInitial,
   onSaveNewPdf,
   onOpenDocumentInReader,
+  onOpenStudioProject,
+  chatRefreshToken = 0,
   onNotify,
 }: AiAssistantViewProps) {
   const { t } = useLanguage();
@@ -133,6 +144,7 @@ export function AiAssistantView({
   const [input, setInput] = useState(initialExcerpt ? `Explain this excerpt:\n"${initialExcerpt}"` : '');
   const [attachedImages, setAttachedImages] = useState<ChatMessageImage[]>([]);
   const [busy, setBusy] = useState(false);
+  const [busyStatus, setBusyStatus] = useState('');
   const [quiz, setQuiz] = useState<GeneratedQuiz | null>(null);
   const [quizAnswers, setQuizAnswers] = useState<Record<number, number>>({});
   const [translateOpen, setTranslateOpen] = useState(false);
@@ -140,6 +152,11 @@ export function AiAssistantView({
   const [showScrollDown, setShowScrollDown] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [exportOptions, setExportOptions] = useState<AiPdfExportOptions | null>(null);
+  const [lightboxImage, setLightboxImage] = useState<{
+    dataUrl: string;
+    title: string;
+    projectId?: string;
+  } | null>(null);
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const uploadPdfRef = useRef<HTMLInputElement | null>(null);
@@ -222,7 +239,13 @@ export function AiAssistantView({
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedDocId]);
+  }, [selectedDocId, chatRefreshToken]);
+
+  useEffect(() => {
+    if (chatRefreshToken > 0) {
+      setSelectedDocId('');
+    }
+  }, [chatRefreshToken]);
 
   const scrollToBottom = (behavior: ScrollBehavior = 'smooth') => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior });
@@ -363,8 +386,84 @@ export function AiAssistantView({
       }
     }
     setBusy(true);
+    setBusyStatus('');
 
     try {
+      const latestPosterMsg = [...priorMessages].reverse().find((m) => Boolean(m.posterProjectId));
+      const posterIntent =
+        effectiveMode === 'chat' && imgsToSend.length === 0
+          ? detectPosterRequestIntent(trimmedPrompt, Boolean(latestPosterMsg?.posterProjectId))
+          : null;
+
+      if (posterIntent) {
+        setBusyStatus(posterIntent === 'create' ? 'Designing your poster...' : 'Applying edits to your poster...');
+        let targetProject: StudioProject | null = null;
+        if (posterIntent === 'edit' && latestPosterMsg?.posterProjectId) {
+          targetProject = await getStudioProject(latestPosterMsg.posterProjectId).catch(() => null);
+        }
+        const workingProject =
+          targetProject || createBlankStudioProject('AI Poster Design', 1080, 1350);
+        const activePage = workingProject.pages[0];
+        const agentHistory = priorMessages.slice(-6).map((m) => ({
+          role: m.role,
+          content: m.content,
+        }));
+
+        const result = await runStudioAiAgent({
+          prompt: displayPrompt,
+          project: workingProject,
+          activePage,
+          mode: posterIntent === 'create' ? 'create' : 'edit',
+          history: agentHistory,
+          onStatus: (msg) => setBusyStatus(msg),
+        });
+
+        const updatedProject: StudioProject = {
+          ...workingProject,
+          title: result.nextTitle || workingProject.title,
+          updatedAt: Date.now(),
+          pages: [result.nextPage, ...workingProject.pages.slice(1)],
+        };
+        await saveStudioProject(updatedProject).catch(() => {});
+
+        const warningNote =
+          result.imageWarnings.length > 0
+            ? `\n\n_Note: ${result.imageWarnings[0]}_`
+            : '';
+
+        const safeFileName = (updatedProject.title || 'pdfly-poster')
+          .replace(/[^\w\- ]/g, '')
+          .trim()
+          .replace(/\s+/g, '-') || 'pdfly-poster';
+
+        const assistantMsg: ChatMessage = {
+          id: `a_${Date.now()}`,
+          role: 'assistant',
+          content: `${result.summary}${warningNote}`,
+          createdAt: Date.now(),
+          mode: 'poster',
+          posterProjectId: updatedProject.id,
+          posterTitle: updatedProject.title,
+          images: [
+            {
+              dataUrl: result.previewDataUrl,
+              mimeType: 'image/png',
+              name: `${safeFileName}.png`,
+            },
+          ],
+        };
+        const updated = [...nextHistory, assistantMsg];
+        setMessages(updated);
+        await saveChatHistory(storageKey, updated).catch(() => {});
+        onNotify(
+          'success',
+          posterIntent === 'create'
+            ? `Poster "${updatedProject.title}" created.`
+            : `Updated "${updatedProject.title}".`
+        );
+        return;
+      }
+
       const res = await fetch('/api/ai/assist', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -430,6 +529,7 @@ export function AiAssistantView({
       }
     } finally {
       setBusy(false);
+      setBusyStatus('');
     }
   };
 
@@ -454,6 +554,51 @@ export function AiAssistantView({
       }
     }
     await handleCopy(`share_${Date.now()}`, text);
+  };
+
+  const handleDownloadPosterImage = (dataUrl: string, title?: string) => {
+    const safeName = (title || 'pdfly-poster')
+      .replace(/[^\w\- ]/g, '')
+      .trim()
+      .replace(/\s+/g, '-') || 'pdfly-poster';
+    const a = document.createElement('a');
+    a.href = dataUrl;
+    a.download = `${safeName}.png`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    onNotify('success', 'Poster PNG downloaded.');
+  };
+
+  const handleSharePosterImage = async (dataUrl: string, title?: string) => {
+    try {
+      const res = await fetch(dataUrl);
+      const blob = await res.blob();
+      const safeName = (title || 'pdfly-poster').replace(/[^\w\- ]/g, '').trim().replace(/\s+/g, '-') || 'pdfly-poster';
+      const file = new File([blob], `${safeName}.png`, { type: 'image/png' });
+      if (navigator.share && (!navigator.canShare || navigator.canShare({ files: [file] }))) {
+        await navigator.share({ title: title || 'PDFLY Poster', files: [file] });
+        return;
+      }
+    } catch (err) {
+      if (err instanceof Error && err.name === 'AbortError') return;
+    }
+    handleDownloadPosterImage(dataUrl, title);
+  };
+
+  const handleOpenPosterInStudio = async (projectId?: string) => {
+    if (!projectId || !onOpenStudioProject) return;
+    try {
+      const proj = await getStudioProject(projectId);
+      if (!proj) {
+        onNotify('error', 'This poster project is no longer saved on this device.');
+        return;
+      }
+      setLightboxImage(null);
+      onOpenStudioProject(proj);
+    } catch {
+      onNotify('error', 'Could not open poster in PDFLY Studio.');
+    }
   };
 
   const handleRegenerate = (assistantIdx: number) => {
@@ -891,12 +1036,28 @@ export function AiAssistantView({
                   {msg.images && msg.images.length > 0 && (
                     <div className="flex flex-wrap gap-2">
                       {msg.images.map((im, iIdx) => (
-                        <img
+                        <button
                           key={iIdx}
-                          src={im.dataUrl}
-                          alt={im.name || `Attached image ${iIdx + 1}`}
-                          className="max-h-48 max-w-full rounded-xl border border-white/20 object-contain bg-white"
-                        />
+                          type="button"
+                          onClick={() =>
+                            setLightboxImage({
+                              dataUrl: im.dataUrl,
+                              title: msg.posterTitle || im.name || `Image ${iIdx + 1}`,
+                              projectId: msg.posterProjectId,
+                            })
+                          }
+                          className="group relative block rounded-xl overflow-hidden border border-black/10 dark:border-white/15 bg-white shadow-sm hover:opacity-95 transition-opacity focus:outline-none focus:ring-2 focus:ring-[#DC2626]"
+                          title="Tap to view full size"
+                        >
+                          <img
+                            src={im.dataUrl}
+                            alt={im.name || `Attached image ${iIdx + 1}`}
+                            className={`${msg.posterProjectId ? 'max-h-80' : 'max-h-48'} max-w-full object-contain bg-white`}
+                          />
+                          <span className="absolute bottom-2 right-2 w-7 h-7 rounded-full bg-black/60 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                            <Maximize2 className="w-3.5 h-3.5" />
+                          </span>
+                        </button>
                       ))}
                     </div>
                   )}
@@ -909,9 +1070,36 @@ export function AiAssistantView({
                   )}
                 </div>
 
-                {/* Per-Response Actions: Copy, Regenerate, Share, Export as PDF */}
+                {/* Per-Response Actions: Copy, Regenerate, Share, Export as PDF, or Poster Actions */}
                 {msg.role === 'assistant' && !msg.content.startsWith('**Error:**') && (
                   <div className="flex flex-wrap items-center gap-1 mt-1.5 px-1">
+                    {msg.posterProjectId && msg.images && msg.images[0] && (
+                      <>
+                        {onOpenStudioProject && (
+                          <button
+                            onClick={() => handleOpenPosterInStudio(msg.posterProjectId)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold text-white bg-[#DC2626] hover:bg-[#B91C1C] transition-colors"
+                          >
+                            <Palette className="w-3 h-3" />
+                            Edit in Studio
+                          </button>
+                        )}
+                        <button
+                          onClick={() => handleDownloadPosterImage(msg.images![0].dataUrl, msg.posterTitle)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold text-[#111827] dark:text-[#F3F4F6] bg-[#F3F4F6] dark:bg-[#232833] hover:bg-[#E5E7EB] dark:hover:bg-[#2E3442] transition-colors"
+                        >
+                          <Download className="w-3 h-3" />
+                          Download PNG
+                        </button>
+                        <button
+                          onClick={() => handleSharePosterImage(msg.images![0].dataUrl, msg.posterTitle)}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium text-[#6B7280] dark:text-[#9CA3AF] hover:bg-[#F3F4F6] dark:hover:bg-[#1E222A] hover:text-[#111827] dark:hover:text-white transition-colors"
+                        >
+                          <Share2 className="w-3 h-3" />
+                          Share
+                        </button>
+                      </>
+                    )}
                     <button
                       onClick={() => handleCopy(msg.id, msg.content)}
                       className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium text-[#6B7280] dark:text-[#9CA3AF] hover:bg-[#F3F4F6] dark:hover:bg-[#1E222A] hover:text-[#111827] dark:hover:text-white transition-colors"
@@ -923,28 +1111,32 @@ export function AiAssistantView({
                       )}
                       {copiedId === msg.id ? 'Copied' : 'Copy'}
                     </button>
-                    <button
-                      disabled={busy}
-                      onClick={() => handleRegenerate(idx)}
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium text-[#6B7280] dark:text-[#9CA3AF] hover:bg-[#F3F4F6] dark:hover:bg-[#1E222A] hover:text-[#111827] dark:hover:text-white transition-colors disabled:opacity-40"
-                    >
-                      <RefreshCw className="w-3 h-3" />
-                      Regenerate
-                    </button>
-                    <button
-                      onClick={() => handleShareText(msg.content)}
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium text-[#6B7280] dark:text-[#9CA3AF] hover:bg-[#F3F4F6] dark:hover:bg-[#1E222A] hover:text-[#111827] dark:hover:text-white transition-colors"
-                    >
-                      <Share2 className="w-3 h-3" />
-                      Share
-                    </button>
-                    <button
-                      onClick={() => openSingleExport(idx)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold text-[#DC2626] dark:text-red-400 bg-red-50/70 dark:bg-red-950/30 hover:bg-red-100 dark:hover:bg-red-950/50 transition-colors"
-                    >
-                      <FileDown className="w-3 h-3" />
-                      Export as PDF
-                    </button>
+                    {!msg.posterProjectId && (
+                      <>
+                        <button
+                          disabled={busy}
+                          onClick={() => handleRegenerate(idx)}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium text-[#6B7280] dark:text-[#9CA3AF] hover:bg-[#F3F4F6] dark:hover:bg-[#1E222A] hover:text-[#111827] dark:hover:text-white transition-colors disabled:opacity-40"
+                        >
+                          <RefreshCw className="w-3 h-3" />
+                          Regenerate
+                        </button>
+                        <button
+                          onClick={() => handleShareText(msg.content)}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium text-[#6B7280] dark:text-[#9CA3AF] hover:bg-[#F3F4F6] dark:hover:bg-[#1E222A] hover:text-[#111827] dark:hover:text-white transition-colors"
+                        >
+                          <Share2 className="w-3 h-3" />
+                          Share
+                        </button>
+                        <button
+                          onClick={() => openSingleExport(idx)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold text-[#DC2626] dark:text-red-400 bg-red-50/70 dark:bg-red-950/30 hover:bg-red-100 dark:hover:bg-red-950/50 transition-colors"
+                        >
+                          <FileDown className="w-3 h-3" />
+                          Export as PDF
+                        </button>
+                      </>
+                    )}
                   </div>
                 )}
               </div>
@@ -1010,7 +1202,7 @@ export function AiAssistantView({
             {busy && (
               <div className="flex items-center gap-2.5 text-xs text-[#6B7280] dark:text-[#9CA3AF] px-2 py-1">
                 <Loader2 className="w-4 h-4 animate-spin text-[#DC2626]" />
-                Thinking...
+                {busyStatus || 'Thinking...'}
               </div>
             )}
           </div>
@@ -1201,6 +1393,70 @@ export function AiAssistantView({
         }}
         onNotify={onNotify}
       />
+
+      {/* Full-size Image / Poster Preview Lightbox */}
+      {lightboxImage && (
+        <div
+          className="fixed inset-0 z-50 bg-black/90 backdrop-blur-sm flex flex-col p-4 sm:p-6 animate-pdfly-in"
+          onClick={() => setLightboxImage(null)}
+        >
+          <div
+            className="flex items-center justify-between gap-3 max-w-4xl w-full mx-auto pb-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="min-w-0">
+              <h3 className="text-sm sm:text-base font-semibold text-white truncate">
+                {lightboxImage.title}
+              </h3>
+            </div>
+            <button
+              onClick={() => setLightboxImage(null)}
+              aria-label="Close preview"
+              className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center shrink-0 transition-colors"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+          <div
+            className="flex-1 min-h-0 flex items-center justify-center"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <img
+              src={lightboxImage.dataUrl}
+              alt={lightboxImage.title}
+              className="max-h-full max-w-full object-contain rounded-xl shadow-2xl"
+            />
+          </div>
+          <div
+            className="flex flex-wrap items-center justify-center gap-2 pt-4 max-w-4xl w-full mx-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              onClick={() => handleDownloadPosterImage(lightboxImage.dataUrl, lightboxImage.title)}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white text-[#111827] text-xs sm:text-sm font-semibold hover:bg-gray-100 transition-colors"
+            >
+              <Download className="w-4 h-4" />
+              Download PNG
+            </button>
+            <button
+              onClick={() => handleSharePosterImage(lightboxImage.dataUrl, lightboxImage.title)}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white/15 text-white text-xs sm:text-sm font-semibold hover:bg-white/25 transition-colors"
+            >
+              <Share2 className="w-4 h-4" />
+              Share
+            </button>
+            {lightboxImage.projectId && onOpenStudioProject && (
+              <button
+                onClick={() => handleOpenPosterInStudio(lightboxImage.projectId)}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#DC2626] text-white text-xs sm:text-sm font-semibold hover:bg-[#B91C1C] transition-colors"
+              >
+                <Palette className="w-4 h-4" />
+                Edit in Studio
+              </button>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

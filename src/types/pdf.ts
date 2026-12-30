@@ -89,6 +89,8 @@ export interface ChatMessage {
   createdAt: number;
   mode?: string;
   images?: ChatMessageImage[];
+  posterProjectId?: string;
+  posterTitle?: string;
 }
 
 export interface ToastMessage {

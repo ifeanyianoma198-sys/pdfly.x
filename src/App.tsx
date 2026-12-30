@@ -22,15 +22,17 @@ import {
   Upload,
   User as UserIcon,
 } from 'lucide-react';
-import type { NavSection, PdfDocumentRecord, PdfFolder, ToastMessage, ToolId } from './types/pdf';
+import type { ChatMessage, NavSection, PdfDocumentRecord, PdfFolder, ToastMessage, ToolId } from './types/pdf';
 import {
   deleteDocumentHard,
   deleteFolder as deleteLocalFolder,
   estimateStorageUsage,
   getAllDocuments,
   getAllFolders,
+  getChatHistory,
   getDocumentBlob,
   getMetaFlag,
+  saveChatHistory,
   saveDocumentBlob,
   saveDocumentRecord,
   saveFolder as saveLocalFolder,
@@ -131,6 +133,7 @@ export default function App() {
   const [readerBytes, setReaderBytes] = useState<Uint8Array | null>(null);
   const [aiInitialDocId, setAiInitialDocId] = useState<string | null>(null);
   const [aiInitialExcerpt, setAiInitialExcerpt] = useState<string | undefined>(undefined);
+  const [chatRefreshToken, setChatRefreshToken] = useState(0);
 
   // Firebase optional auth & sync
   const [user, setUser] = useState<User | null>(null);
@@ -1121,6 +1124,8 @@ export default function App() {
                 }}
                 onSaveNewPdf={(title, bytes, src) => saveNewPdfRecord(title, bytes, src)}
                 onOpenDocumentInReader={openDocumentInReader}
+                onOpenStudioProject={(project) => setStudioProject(project)}
+                chatRefreshToken={chatRefreshToken}
                 onNotify={notify}
               />
             ) : (
@@ -1274,6 +1279,37 @@ export default function App() {
             }
             onSaveToLibrary={async (title, bytes, src) => {
               await saveNewPdfRecord(title, bytes, src);
+            }}
+            onSendPosterToChat={async ({ title, dataUrl, mimeType, projectId, summary }) => {
+              const safeName =
+                (title || 'pdfly-poster')
+                  .replace(/[^\w\- ]/g, '')
+                  .trim()
+                  .replace(/\s+/g, '-') || 'pdfly-poster';
+              const existing = await getChatHistory('__general_chat__').catch(() => []);
+              const posterMsg: ChatMessage = {
+                id: `poster_${Date.now()}`,
+                role: 'assistant',
+                content: summary || `Shared poster **${title}**. Tap the image to view full size, download PNG, or edit it in PDFLY Studio.`,
+                createdAt: Date.now(),
+                mode: 'poster',
+                posterProjectId: projectId,
+                posterTitle: title,
+                images: [
+                  {
+                    dataUrl,
+                    mimeType: mimeType || 'image/png',
+                    name: `${safeName}.png`,
+                  },
+                ],
+              };
+              await saveChatHistory('__general_chat__', [...existing, posterMsg]);
+              setAiInitialDocId(null);
+              setAiInitialExcerpt(undefined);
+              setStudioProject(null);
+              setSection('ai');
+              setChatRefreshToken((n) => n + 1);
+              notify('success', `Sent "${title}" to chat.`);
             }}
             onNotify={notify}
           />
