@@ -41,12 +41,13 @@ export async function renderPageToCanvas(
   pdfDoc: pdfjsLib.PDFDocumentProxy,
   pageNumber: number,
   canvas: HTMLCanvasElement,
-  scale = 1.25
+  scale = 1.25,
+  viewRotation = 0
 ): Promise<{ width: number; height: number }> {
   const page = await pdfDoc.getPage(pageNumber);
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const viewport = page.getViewport({ scale });
-  const renderViewport = page.getViewport({ scale: scale * dpr });
+  const viewport = page.getViewport({ scale, rotation: viewRotation });
+  const renderViewport = page.getViewport({ scale: scale * dpr, rotation: viewRotation });
 
   canvas.width = Math.max(1, Math.floor(renderViewport.width));
   canvas.height = Math.max(1, Math.floor(renderViewport.height));
